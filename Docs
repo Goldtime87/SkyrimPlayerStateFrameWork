@@ -8,6 +8,7 @@ Creating an Action.md
 
 Creating a Condition.md
 
+**Chapter 1
 
 # Core Principles
 
@@ -31,3 +32,13 @@ Gameplay behaviour belongs in workflows, not in engine code.
 
 7. Documentation is Part of the Codebase
 New features require documentation.
+
+**Chapter 2
+
+/docs
+
+    CHAPTER_01.md
+    CHAPTER_02.md
+    Architecture.md
+    API.md
+    Roadmap.md
