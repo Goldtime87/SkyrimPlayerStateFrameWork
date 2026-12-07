@@ -1,0 +1,2 @@
+https://github.com/alandtse/CommonLibSSE-NG.git
+Commit: 39f9d07a6ffabea8fb559eee87ab7d27cd463e8a
