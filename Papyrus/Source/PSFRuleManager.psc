@@ -629,9 +629,36 @@ Function ProcessBooleanState( \
 
 
     Int count = _mcmData.GetBooleanInstructionCount()
+    Int[] matchingRules
+    Bool indexed = False
+
+    if EnsureNativeRuleIndex(queueToken)
+        matchingRules = PSFAPIExecutionManager.GetMatchingRuleIndices(queueToken, asNamespace, False)
+
+        if matchingRules != None
+            if matchingRules.Length == 0
+                return
+            elseif matchingRules[0] >= 0
+                indexed = True
+                count = matchingRules.Length
+            endif
+        endif
+    endif
+
+    Int cursor = 0
     Int i = 0
 
-    while i < count
+    while cursor < count
+
+        if indexed
+            i = matchingRules[cursor]
+        else
+            i = cursor
+        endif
+
+        if PSFAPIExecutionManager.GetRuleActionQueueToken() != queueToken || queueToken == ""
+            return
+        endif
 
         if _mcmData.GetBooleanInstructionNamespace(i) == asNamespace
 
@@ -684,7 +711,7 @@ Function ProcessBooleanState( \
 
         endif
 
-        i += 1
+        cursor += 1
 
     endwhile
 
@@ -741,6 +768,10 @@ Function OnNumericStateChanged( \
     Float afOldValue, \
     Float afNewValue \
 )
+    OnNumericStateTransition(asNamespace, afOldValue, afNewValue, False)
+EndFunction
+
+Function OnNumericStateTransition(String asNamespace, Float afOldValue, Float afNewValue, Bool abBaseline)
     String queueToken = PSFAPIExecutionManager.GetRuleActionQueueToken()
 
 
@@ -763,9 +794,37 @@ Function OnNumericStateChanged( \
     endif
 
     Int count = _mcmData.GetNumericInstructionCount()
+    Int[] matchingRules
+    Bool indexed = False
+
+    if EnsureNativeRuleIndex(queueToken)
+        matchingRules = PSFAPIExecutionManager.GetMatchingRuleIndices(queueToken, asNamespace, True)
+
+        if matchingRules != None
+            if matchingRules.Length == 0
+                UpdateExecutionScheduler()
+                return
+            elseif matchingRules[0] >= 0
+                indexed = True
+                count = matchingRules.Length
+            endif
+        endif
+    endif
+
+    Int cursor = 0
     Int i = 0
 
-    while i < count
+    while cursor < count
+
+        if indexed
+            i = matchingRules[cursor]
+        else
+            i = cursor
+        endif
+
+        if PSFAPIExecutionManager.GetRuleActionQueueToken() != queueToken || queueToken == ""
+            return
+        endif
 
         if _mcmData.GetNumericInstructionNamespace(i) == ruleNamespace
 
@@ -779,42 +838,52 @@ Function OnNumericStateChanged( \
                     Int ruleOperator = \
                         _mcmData.GetNumericInstructionOperator(i)
 
-                    Float threshold = \
-                        _mcmData.GetNumericInstructionThreshold(i)
-
-
-
-                    Bool newMatch = EvaluateNumericCondition( \
-                        ruleOperator, \
-                        afNewValue, \
-                        threshold \
-                    )
-
-                    ; Use tracked rule condition rather than the old state value.
-                    ; Rules created while the state is already true must still fire.
-                    if newMatch && !_numericAdapterConditionActive[i]
-                        _numericAdapterConditionActive[i] = True
-                        ExecuteNumericRuleAction(i, 0, queueToken, False)
-                        if _mcmData.GetNumericInstructionExecutionMode(i) == EXECUTION_RECURRING
-                            Float interval = _mcmData.GetNumericInstructionExecutionInterval(i)
-                            if interval > 0.0
-                                _numericRecurringActive[i] = True
-                                _numericNextExecutionTime[i] = Utility.GetCurrentRealTime() + interval
-                            endif
-                        endif
-                    elseif !newMatch
+                    if ruleOperator >= 6 && ruleOperator <= 8
+                        ; Change conditions are events, not persistent matches.
                         _numericAdapterConditionActive[i] = False
                         _numericRecurringActive[i] = False
                         _numericNextExecutionTime[i] = 0.0
-                    endif
+                        if !abBaseline && EvaluateNumericChange(ruleOperator, afOldValue, afNewValue)
+                            ExecuteNumericRuleAction(i, 0, queueToken, False)
+                        endif
+                    else
+                        Float threshold = \
+                            _mcmData.GetNumericInstructionThreshold(i)
 
+
+
+                        Bool newMatch = EvaluateNumericCondition( \
+                            ruleOperator, \
+                            afNewValue, \
+                            threshold \
+                        )
+
+                        ; Use tracked rule condition rather than the old state value.
+                        ; Rules created while the state is already true must still fire.
+                        if newMatch && !_numericAdapterConditionActive[i]
+                            _numericAdapterConditionActive[i] = True
+                            ExecuteNumericRuleAction(i, 0, queueToken, False)
+                            if _mcmData.GetNumericInstructionExecutionMode(i) == EXECUTION_RECURRING
+                                Float interval = _mcmData.GetNumericInstructionExecutionInterval(i)
+                                if interval > 0.0
+                                    _numericRecurringActive[i] = True
+                                    _numericNextExecutionTime[i] = Utility.GetCurrentRealTime() + interval
+                                endif
+                            endif
+                        elseif !newMatch
+                            _numericAdapterConditionActive[i] = False
+                            _numericRecurringActive[i] = False
+                            _numericNextExecutionTime[i] = 0.0
+                        endif
+
+                    endif
                 endif
 
             endif
 
         endif
 
-        i += 1
+        cursor += 1
 
     endwhile
 
@@ -2055,10 +2124,12 @@ Bool Function ExecuteRuleAction(Int aiActionID, Int aiRuleID, String asNamespace
             Debug.Trace("[PSF ACTION QUEUE] Rejected unavailable worker/token. RuleID=" + aiRuleID)
             return False
         endif
+        PSFLogging.SetCategoryEnabled(6, True)
         Int ticket = PSFAPIExecutionManager.EnqueueRuleAPIAction(asQueueToken, aiActionID, aiRuleID, abRepeat)
-        Debug.Trace("[PSF ACTION QUEUE] RuleID=" + aiRuleID + " ActionID=" + aiActionID + " Repeat=" + abRepeat + " Ticket=" + ticket)
+        PSFLogging.WriteLog(6, "[PSF ACTION QUEUE] RuleID=" + aiRuleID + " ActionID=" + aiActionID + " Repeat=" + abRepeat + " Ticket=" + ticket)
         if ticket > 0
             _actionManager.WakeRuleActionWorker()
+            EmitRuleNotifications(aiRuleID, aiActionID, asMessage)
         endif
         return ticket >= 0
     endif
@@ -2070,6 +2141,10 @@ Bool Function ExecuteRuleAction(Int aiActionID, Int aiRuleID, String asNamespace
     Float actionElapsed = Utility.GetCurrentRealTime() - actionStarted
 
     Debug.Trace("[PSF ACTION PERF] RuleID=" + aiRuleID + " ActionID=" + aiActionID + " Namespace=" + asNamespace + " Success=" + actionSucceeded + " Duration=" + actionElapsed)
+
+    if actionSucceeded
+        EmitRuleNotifications(aiRuleID, aiActionID, asMessage)
+    endif
 
     return actionSucceeded
 
@@ -2233,4 +2308,153 @@ Bool Function NeedsGlobalRuleRuntimeRefresh()
         Return False
     EndIf
     Return _globalRuleRuntimeSerial != _mcmData.GetGlobalLiveRefreshSerial()
+EndFunction
+
+
+; ARGUS NATIVE RULE INDEX SYNCHRONIZATION
+
+String _nativeRuleIndexToken = ""
+Int _nativeRuleRefreshSerial = -1
+Int _nativeRuleActivationRevision = -1
+
+Bool Function EnsureNativeRuleIndex(String asToken)
+
+    if asToken == "" || _mcmData == None
+        return False
+    endif
+
+    if _mcmData.GlobalDefinitionsDirty()
+        return False
+    endif
+
+    Int serial = _mcmData.GetGlobalLiveRefreshSerial()
+    Int activation = _mcmData.GetRuntimeActivationRevision()
+
+    if _nativeRuleIndexToken == asToken && _nativeRuleRefreshSerial == serial && _nativeRuleActivationRevision == activation
+        return True
+    endif
+
+    String[] booleanNamespaces = new String[64]
+    String[] numericNamespaces = new String[64]
+
+    Int bc = _mcmData.GetBooleanInstructionCount()
+    Int nc = _mcmData.GetNumericInstructionCount()
+
+    if bc < 0 || bc > 64 || nc < 0 || nc > 64
+        return False
+    endif
+
+    Int i = 0
+
+    while i < bc
+        if _mcmData.IsBooleanInstructionEnabled(i)
+            if _mcmData.GetBooleanInstructionSourceType(i) == SOURCE_ADAPTER
+                booleanNamespaces[i] = _mcmData.GetBooleanInstructionNamespace(i)
+            endif
+        endif
+        i += 1
+    endwhile
+
+    i = 0
+
+    while i < nc
+        if _mcmData.IsNumericInstructionEnabled(i)
+            if _mcmData.GetNumericInstructionSourceType(i) == SOURCE_ADAPTER
+                numericNamespaces[i] = _mcmData.GetNumericInstructionNamespace(i)
+            endif
+        endif
+        i += 1
+    endwhile
+
+    if _mcmData.GlobalDefinitionsDirty() || _mcmData.GetGlobalLiveRefreshSerial() != serial || _mcmData.GetRuntimeActivationRevision() != activation
+        return False
+    endif
+
+    if PSFAPIExecutionManager.GetRuleActionQueueToken() != asToken
+        return False
+    endif
+
+    if !PSFAPIExecutionManager.RebuildRuntimeRuleIndex(asToken, booleanNamespaces, numericNamespaces)
+        return False
+    endif
+
+    if _mcmData.GlobalDefinitionsDirty() || _mcmData.GetGlobalLiveRefreshSerial() != serial || _mcmData.GetRuntimeActivationRevision() != activation || PSFAPIExecutionManager.GetRuleActionQueueToken() != asToken
+        return False
+    endif
+
+    _nativeRuleIndexToken = asToken
+    _nativeRuleRefreshSerial = serial
+    _nativeRuleActivationRevision = activation
+
+    return True
+
+EndFunction
+
+;==============================================================================
+; INDEPENDENT RULE NOTIFICATIONS
+;==============================================================================
+
+Function EmitRuleNotifications(Int aiRuleID, Int aiActionID, String asMessage)
+
+    if _mcmData == None || asMessage == ""
+        return
+    endif
+
+    ; Preserve the existing legacy Notification action.
+    ; It already handles its own log and HUD output.
+
+    if aiActionID == 1000
+        return
+    endif
+
+    Bool notifyDebug = False
+    Bool notifyHUD = False
+
+    Int ruleIndex = _mcmData.FindBooleanRuleIndexByID(aiRuleID)
+
+    if ruleIndex >= 0
+
+        notifyDebug = \
+            _mcmData.GetBooleanInstructionDebugNotification(ruleIndex)
+
+        notifyHUD = \
+            _mcmData.GetBooleanInstructionHUDNotification(ruleIndex)
+
+    else
+
+        ruleIndex = _mcmData.FindNumericRuleIndexByID(aiRuleID)
+
+        if ruleIndex < 0
+            return
+        endif
+
+        notifyDebug = \
+            _mcmData.GetNumericInstructionDebugNotification(ruleIndex)
+
+        notifyHUD = \
+            _mcmData.GetNumericInstructionHUDNotification(ruleIndex)
+
+    endif
+
+    if notifyDebug
+        PSFLogging.WriteNotification(asMessage)
+    endif
+
+    if notifyHUD
+        Debug.Notification(asMessage)
+    endif
+
+EndFunction
+
+
+; Operators 6-8 are only evaluated for real state transitions.
+Bool Function EvaluateNumericChange(Int aiOperator, Float afOldValue, Float afNewValue)
+    if aiOperator == 6
+        return afNewValue > afOldValue
+    elseif aiOperator == 7
+        return afNewValue < afOldValue
+    elseif aiOperator == 8
+        return afNewValue != afOldValue
+    endif
+    return False
 EndFunction

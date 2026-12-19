@@ -2303,7 +2303,7 @@ Event OnUpdate()
     Float started = Utility.GetCurrentRealTime()
     Bool succeeded = ProcessQueuedRuleAction(queueToken, ticket, claim[1], claim[2], claim[3] == 1)
     Bool finished = PSFAPIExecutionManager.FinishRuleAPIAction(ticket)
-    Debug.Trace("[PSF ACTION WORKER] Ticket=" + ticket + " RuleID=" + claim[2] + " ActionID=" + claim[1] + " Success=" + succeeded + " Acknowledged=" + finished + " Duration=" + (Utility.GetCurrentRealTime() - started))
+    PSFLogging.WriteLog(6, "[PSF ACTION WORKER] Ticket=" + ticket + " RuleID=" + claim[2] + " ActionID=" + claim[1] + " Success=" + succeeded + " Acknowledged=" + finished + " Duration=" + (Utility.GetCurrentRealTime() - started))
 
     ; Drain remaining work, with one final empty check. No idle polling.
     if finished

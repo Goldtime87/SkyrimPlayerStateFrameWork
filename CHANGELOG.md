@@ -1,0 +1,28 @@
+# Argus Player State Framework — v0.2.0 Beta
+
+19 December 2026 · v0.2.0-beta (preceded by v0.1.0 Beta RC1E). Merge into the existing changelog rather than replacing earlier history.
+
+## Rules and interface
+- Added independent rule names and notification text to Boolean and Numeric rules.
+- Added independent Debug Notification and HUD Notification controls, including the built-in Notification action when invoked by a rule.
+- Renamed Required Value to Inverted Value in the main Boolean Rules MCM. Unchecked requires True; checked requires False. Existing saved Boolean conditions and portable package semantics are unchanged.
+- Reorganized the Boolean and Numeric rule editors into creation/import controls and paged registered-rule controls. The final source shows one registered rule per page.
+- Added numeric change operators: Value increased (6), Value decreased (7), Value changed (8). Existing threshold operator IDs 0–5 retain their meaning. The first valid observation establishes the baseline; a qualifying sampled change dispatches one action.
+
+## Runtime and portability
+- Improved package preflight and remapping checks and ServiceHub recovery without bypassing database identity checks.
+- Corrected the ServiceHub local FormID in the adapter, MCM and MCM data fallback paths.
+- Fixed API action configuration retention during JSON loading and guarded readiness against missing configuration handles. Existing saved IDs remain intact.
+- Corrected keyboard adapter array compatibility.
+- Changed the normal API polling capacity default to 1 when a valid configuration lacks a saved setting. Existing saved settings remain unchanged; missing/invalid configuration fallback remains 8.
+- Retained diagnostic logging for field troubleshooting.
+
+## Release cleanup
+- Removed two obsolete test quests and detached the retired Wetness Adapter; removed its stale Adapter Manager property.
+- Excluded nine unmatched legacy/test source scripts, the obsolete Wetness PEX and three backup API catalogues from the release archive.
+- Removed two redundant legacy SWF files after successful HUD testing. Retained the primary API catalogue, search index and optional legacy spell catalogue.
+- The verified snapshot contains 56 matched PSC/PEX pairs, one ESP, one native DLL, two JSON catalogues, one TSV search index and a SHA256 manifest.
+
+## Upgrade note
+Back up saves and the entire JCUser directory before installing. Older versions may not understand operator IDs 6–8. Use the complete matching release, not isolated old scripts.
+

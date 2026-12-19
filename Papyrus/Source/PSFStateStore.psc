@@ -71,6 +71,9 @@ Float[] _numericValues
 
 Float[] _numericOldValues
 
+String _numericChangeSession = ""
+Bool[] _numericSampledThisSession
+
 Int _numericStateCount = 0
 
 Bool _numericStorageInitialized = False
@@ -627,6 +630,8 @@ Bool Function EnsureNumericStorage()
     _numericValues = new Float[128]
 
     _numericOldValues = new Float[128]
+    _numericSampledThisSession = new Bool[128]
+    _numericChangeSession = ""
 
     _numericStateCount = 0
 
@@ -677,6 +682,13 @@ Function SetNumericState(String asNamespace, Float afValue)
     ; Look for existing state
     ;----------------------------------------------------------------------
 
+    ; First sample of a namespace in a runtime session establishes a baseline.
+    ; Ordinary threshold rules still receive the original old/new values.
+    String changeSession = PSFAPIExecutionManager.GetRuntimeSessionID()
+    if _numericChangeSession != changeSession || !_numericSampledThisSession || _numericSampledThisSession.Length != 128
+        _numericSampledThisSession = new Bool[128]
+        _numericChangeSession = changeSession
+    endif
     Int i = 0
 
 
@@ -684,6 +696,8 @@ Function SetNumericState(String asNamespace, Float afValue)
 
         if _numericNamespaces[i] == asNamespace
 
+            Bool baselineSample = !_numericSampledThisSession[i] || changeSession == ""
+            _numericSampledThisSession[i] = changeSession != ""
             Float oldValue = _numericValues[i]
 
 
@@ -721,10 +735,11 @@ Function SetNumericState(String asNamespace, Float afValue)
 
                 if bus != None
 
-                    bus.NotifyNumericStateChanged( \
+                    bus.NotifyNumericStateTransition( \
                         asNamespace, \
                         oldValue, \
-                        afValue)
+                        afValue, \
+                        baselineSample)
 
                 else
 
@@ -773,6 +788,7 @@ Function SetNumericState(String asNamespace, Float afValue)
     _numericValues[_numericStateCount] = afValue
 
     _numericOldValues[_numericStateCount] = afValue
+    _numericSampledThisSession[_numericStateCount] = changeSession != ""
 
 
     _numericStateCount += 1

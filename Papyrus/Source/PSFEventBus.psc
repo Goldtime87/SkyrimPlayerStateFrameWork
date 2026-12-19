@@ -161,6 +161,10 @@ EndFunction
 ;==============================================================================
 
 Function NotifyNumericStateChanged(String asNamespace, Float afOldValue, Float afNewValue)
+    NotifyNumericStateTransition(asNamespace, afOldValue, afNewValue, False)
+EndFunction
+
+Function NotifyNumericStateTransition(String asNamespace, Float afOldValue, Float afNewValue, Bool abBaseline)
 
     Debug.Trace("[PSF] Event Bus: Numeric state change received. Namespace=" + asNamespace + " Old=" + afOldValue + " New=" + afNewValue)
 
@@ -177,10 +181,11 @@ Function NotifyNumericStateChanged(String asNamespace, Float afOldValue, Float a
 
     Debug.Trace("[PSF] Event Bus: Calling Rule Manager. Initialized = " + _ruleManager.IsInitialized())
 
-    _ruleManager.OnNumericStateChanged( \
+    _ruleManager.OnNumericStateTransition( \
         asNamespace, \
         afOldValue, \
-        afNewValue)
+        afNewValue, \
+        abBaseline)
 
 EndFunction
 ;==============================================================================

@@ -70,6 +70,8 @@ EndEvent
 
 Bool Function Initialize()
 
+
+
     if Initialized
 
         return True
@@ -360,61 +362,12 @@ EndFunction
 ;==============================================================================
 
 Int Function GetScriptCount()
-
     if !IsReady()
-
-        Debug.Trace( \
-            "[PSF API] GetScriptCount: Manager NOT READY.")
-
         return 0
-
     endif
-
-
-    Int count = \
-        JValue.count(ScriptsArray)
-
-
-    Debug.Trace( \
-        "[PSF API] GetScriptCount: ScriptsArray = " + \
-        ScriptsArray)
-
-
-    Debug.Trace( \
-        "[PSF API] GetScriptCount: JValue.count = " + \
-        count)
-
-
-    if count > 0
-
-        Int firstScript = \
-            JArray.getObj( \
-                ScriptsArray, \
-                0)
-
-
-        Debug.Trace( \
-            "[PSF API] GetScriptCount: First script object = " + \
-            firstScript)
-
-
-        if firstScript > 0
-
-            Debug.Trace( \
-                "[PSF API] GetScriptCount: First script name = " + \
-                JMap.getStr( \
-                    firstScript, \
-                    "name", \
-                    ""))
-
-        endif
-
-    endif
-
-
-    return count
-
+    return JValue.count(ScriptsArray)
 EndFunction
+
 
 
 ;==============================================================================
@@ -460,52 +413,11 @@ EndFunction
 ;==============================================================================
 
 Int Function FindScript(String asScriptName)
-
-    if !IsReady()
-
+    Int scriptIndex = FindScriptIndex(asScriptName)
+    if scriptIndex < 0
         return 0
-
     endif
-
-
-    Int scriptCount = \
-        GetScriptCount()
-
-
-    Int index = 0
-
-
-    While index < scriptCount
-
-        Int scriptObject = \
-            GetScriptByIndex(index)
-
-
-        if scriptObject > 0
-
-            String foundName = \
-                JMap.getStr( \
-                    scriptObject, \
-                    "name", \
-                    "")
-
-
-            if foundName == asScriptName
-
-                return scriptObject
-
-            endif
-
-        endif
-
-
-        index += 1
-
-    EndWhile
-
-
-    return 0
-
+    return GetScriptByIndex(scriptIndex)
 EndFunction
 
 
@@ -687,6 +599,22 @@ Int Function FindFunction( \
 
     endif
 
+
+    ; Exact native resolution; do not fall back on a verified-index miss.
+    if IsNativeSearchReady()
+        String lookupScriptName = GetScriptName(aiScriptObject)
+        Int scopeIndex = FindScriptIndex(lookupScriptName)
+        if scopeIndex < 0 || GetScriptByIndex(scopeIndex) != aiScriptObject
+            return 0
+        endif
+        Int localIndex = PSFAPISearch.FindFunctionExact(scopeIndex, asFunctionName)
+        Int candidateObject = GetFunctionByIndex(aiScriptObject, localIndex)
+        if candidateObject > 0 && GetFunctionName(candidateObject) == asFunctionName
+            return candidateObject
+        endif
+        Debug.Trace("[PSF LOOKUP] Exact function not found: " + lookupScriptName + "." + asFunctionName)
+        return 0
+    endif
 
     Int functionCount = \
         GetFunctionCount(aiScriptObject)
@@ -1171,6 +1099,17 @@ Int Function FindScriptIndex(String asScriptName)
 
     endif
 
+
+    ; A valid native index supplies exact names, without the UI result cap.
+    if IsNativeSearchReady()
+        Int nativeIndex = PSFAPISearch.FindScriptExact(asScriptName)
+        Int candidateObject = GetScriptByIndex(nativeIndex)
+        if candidateObject > 0 && GetScriptName(candidateObject) == asScriptName
+            return nativeIndex
+        endif
+        Debug.Trace("[PSF LOOKUP] Exact script not found: " + asScriptName)
+        return -1
+    endif
 
     Int count = \
         GetScriptCount()
@@ -1784,128 +1723,52 @@ EndFunction
 
 
 ;==============================================================================
-; SHARED API INPUT APPROVAL
+; SHARED API INPUT TECHNICAL ELIGIBILITY
 ;==============================================================================
 
+String Function GetRuntimeAPIEligibilityError(String asScriptName, Int aiFunctionObject)
+
+    ; Technical eligibility only. A return value is not proof of read-only behaviour.
+    ; The caller is responsible for user consent before test, enable or import.
+    if !IsReady() || asScriptName == "" || aiFunctionObject <= 0
+        return "API metadata unavailable"
+    endif
+
+    String kind = GetFunctionReturnType(aiFunctionObject)
+    if kind != "Bool" && kind != "Int" && kind != "Float"
+        return "Unsupported input return type: " + kind
+    endif
+
+    Int globalFlag = JMap.getInt(aiFunctionObject, "global", -1)
+    if globalFlag != 0 && globalFlag != 1
+        return "Missing or invalid invocation metadata"
+    endif
+    ; Existing input target resolver supports only Actor/ObjectReference instances.
+    if globalFlag == 0 && asScriptName != "Actor" && asScriptName != "ObjectReference"
+        return "Unsupported instance target type: " + asScriptName
+    endif
+
+    Int count = GetParameterCount(aiFunctionObject)
+    Int i = 0
+    While i < count
+        kind = GetParameterType(GetParameterByIndex(aiFunctionObject, i))
+        if kind != "Int" && kind != "Float" && kind != "Bool" && kind != "String" && kind != "Spell" && kind != "Form" && kind != "Perk" && kind != "Faction" && kind != "Actor" && kind != "ObjectReference"
+            return "Unsupported input argument type: " + kind
+        endif
+        i += 1
+    EndWhile
+
+    return ""
+EndFunction
+
+; Compatibility entry point for existing callers. No function-name whitelist.
 Bool Function IsRuntimeAPIApproved(String asScriptName, String asFunctionName)
-
-    if asScriptName == "Actor"
-        if asFunctionName == "HasPerk"
-            return True
-        endif
-        if asFunctionName == "HasSpell"
-            return True
-        endif
-        if asFunctionName == "IsInFaction"
-            return True
-        endif
-        if asFunctionName == "GetFactionRank"
-            return True
-        endif
-        if asFunctionName == "IsEquipped"
-            return True
-        endif
-        if asFunctionName == "GetRelationshipRank"
-            return True
-        endif
-        if asFunctionName == "GetActorValue"
-            return True
-        endif
-        if asFunctionName == "GetLevel"
-            return True
-        endif
-        if asFunctionName == "IsInCombat"
-            return True
-        endif
-        if asFunctionName == "GetSpellCount"
-            return True
-        endif
-        if asFunctionName == "GetActorValueMax"
-            return True
-        endif
-        if asFunctionName == "GetActorValuePercentage"
-            return True
-        endif
-        if asFunctionName == "GetBaseActorValue"
-            return True
-        endif
-        if asFunctionName == "GetCombatState"
-            return True
-        endif
-        if asFunctionName == "GetGoldAmount"
-            return True
-        endif
-        if asFunctionName == "GetSitState"
-            return True
-        endif
-        if asFunctionName == "GetSleepState"
-            return True
-        endif
-        if asFunctionName == "GetFlyingState"
-            return True
-        endif
-        if asFunctionName == "GetVoiceRecoveryTime"
-            return True
-        endif
-        if asFunctionName == "IsDead"
-            return True
-        endif
-        if asFunctionName == "IsBleedingOut"
-            return True
-        endif
-        if asFunctionName == "IsFlying"
-            return True
-        endif
-        if asFunctionName == "IsOnMount"
-            return True
-        endif
-        if asFunctionName == "IsOverEncumbered"
-            return True
-        endif
-        if asFunctionName == "IsRunning"
-            return True
-        endif
-        if asFunctionName == "IsSneaking"
-            return True
-        endif
-        if asFunctionName == "IsSprinting"
-            return True
-        endif
-        if asFunctionName == "IsSwimming"
-            return True
-        endif
-        if asFunctionName == "IsWeaponDrawn"
-            return True
-        endif
-        if asFunctionName == "IsUnconscious"
-            return True
-        endif
-    elseif asScriptName == "Weather"
-        if asFunctionName == "GetSkyMode"
-            return True
-        endif
+    Int scriptObject = FindScript(asScriptName)
+    if scriptObject <= 0
+        return False
     endif
-
-
-    if asScriptName == "ObjectReference"
-        if asFunctionName == "GetItemCount"
-            return True
-        endif
-        if asFunctionName == "GetDistance"
-            return True
-        endif
-        if asFunctionName == "GetAnimationVariableBool"
-            return True
-        endif
-        if asFunctionName == "GetAnimationVariableFloat"
-            return True
-        endif
-        if asFunctionName == "GetAnimationVariableInt"
-            return True
-        endif
-    endif
-
-    return False
+    Int functionObject = FindFunction(scriptObject, asFunctionName)
+    return GetRuntimeAPIEligibilityError(asScriptName, functionObject) == ""
 EndFunction
 
 
@@ -1913,7 +1776,7 @@ EndFunction
 ; GLOBAL API FUNCTION SEARCH
 ;==============================================================================
 
-Int Function SearchCatalogueFunctions(String asSearch, Int aiScopeScript = -1)
+Int Function SearchCatalogueFunctionsLegacy(String asSearch, Int aiScopeScript = -1)
 
     if !IsReady()
         return 0
@@ -2006,4 +1869,71 @@ Int Function GetCatalogueRevision()
 
     return _catalogueRevision
 
+EndFunction
+
+; RC1F.1D native search with catalogue identity checks on returned records.
+Bool Function IsNativeSearchReady()
+    if !IsReady()
+        return False
+    endif
+    if !PSFAPISearch.IsReady()
+        return False
+    endif
+    return PSFAPISearch.GetScriptCount() == JValue.count(ScriptsArray)
+EndFunction
+
+Int Function SearchCatalogueFunctions(String asSearch, Int aiScopeScript = -1)
+    if !IsReady()
+        return 0
+    endif
+    if !IsNativeSearchReady()
+        return SearchCatalogueFunctionsLegacy(asSearch, aiScopeScript)
+    endif
+    if aiScopeScript >= 0
+        Int scopeObject = GetScriptByIndex(aiScopeScript)
+        if scopeObject <= 0 || GetScriptName(scopeObject) != PSFAPISearch.GetScriptName(aiScopeScript)
+            return SearchCatalogueFunctionsLegacy(asSearch, aiScopeScript)
+        endif
+    endif
+    Int[] records = PSFAPISearch.SearchFunctions(asSearch, aiScopeScript)
+    Int results = JValue.retain(JArray.object())
+    Int i = 0
+    While i < records.Length
+        Int nativeRecord = records[i]
+        Int si = PSFAPISearch.GetFunctionScriptIndex(nativeRecord)
+        Int fi = PSFAPISearch.GetFunctionLocalIndex(nativeRecord)
+        Int so = GetScriptByIndex(si)
+        Int fo = GetFunctionByIndex(so, fi)
+        String sn = GetScriptName(so)
+        String fn = GetFunctionName(fo)
+        if so <= 0 || fo <= 0 || sn != PSFAPISearch.GetScriptName(si) || fn != PSFAPISearch.GetFunctionName(nativeRecord)
+            JValue.release(results)
+            Debug.Trace("[PSF API] Native function mapping mismatch; using legacy search.")
+            return SearchCatalogueFunctionsLegacy(asSearch, aiScopeScript)
+        endif
+        Int entry = JMap.object()
+        JMap.setInt(entry, "scriptIndex", si)
+        JMap.setInt(entry, "scriptObject", so)
+        JMap.setInt(entry, "functionIndex", fi)
+        JMap.setInt(entry, "functionObject", fo)
+        JMap.setStr(entry, "name", sn + "." + fn)
+        JArray.addObj(results, entry)
+        i += 1
+    EndWhile
+    return results
+EndFunction
+
+; RC1F.2 prepared script browser. Objects are owned by retained Catalogue.
+Int Function GetPreparedScriptBrowser()
+    if !IsReady()
+        return 0
+    endif
+    Int browser = JMap.getObj(Catalogue, "script_browser", 0)
+    if browser <= 0 || JMap.getInt(browser, "version", 0) != 1
+        return 0
+    endif
+    if JValue.count(JMap.getObj(browser, "names", 0)) != GetScriptCount()
+        return 0
+    endif
+    return browser
 EndFunction

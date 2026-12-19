@@ -422,28 +422,17 @@ EndFunction
 
 Function StartMonitoring()
 
-    Debug.Trace( \
-        "[PSF][MovementProvider] StartMonitoring() called.")
-
     UnregisterForUpdate()
-
-    if _monitoring
-
-        Debug.Trace( \
-            "[PSF][MovementProvider] Monitoring already active.")
-
-        return
-
-    endif
 
     _monitoring = True
 
-    Debug.Trace( \
-        "[PSF][MovementProvider] Monitoring STARTED.")
+    UnregisterForActorAction(8)
+    UnregisterForActorAction(10)
 
-    Debug.Trace( \
-        "[PSF][MovementProvider] Update Interval = " + \
-        UpdateInterval)
+    RegisterForActorAction(8)
+    RegisterForActorAction(10)
+
+    PSFLogging.WriteLog(8, "[PSF MOVEMENT] Monitoring started. Interval=" + UpdateInterval)
 
     RegisterForSingleUpdate(UpdateInterval)
 
@@ -467,6 +456,7 @@ Event OnUpdate()
 
 
 
+    EnsureWeaponEventRegistration()
     UpdateMovementStates()
 
 
@@ -584,6 +574,7 @@ endif
     ;--------------------------------------------------------------------------
 
     if _runningStateID >= 0
+        PSFLogging.WriteLog(4, "[PSF MOVEMENT DIAG] RUNNING=" + running + " StateID=" + _runningStateID)
 
         store.SetState( \
             _runningStateID, \
@@ -594,6 +585,7 @@ endif
 
 
     if _walkingStateID >= 0
+        PSFLogging.WriteLog(4, "[PSF MOVEMENT DIAG] WALKING=" + walking + " StateID=" + _walkingStateID)
 
         store.SetState( \
             _walkingStateID, \
@@ -604,6 +596,7 @@ endif
 
 
     if _sprintingStateID >= 0
+        PSFLogging.WriteLog(4, "[PSF MOVEMENT DIAG] SPRINTING=" + sprinting + " StateID=" + _sprintingStateID)
 
         store.SetState( \
             _sprintingStateID, \
@@ -614,6 +607,7 @@ endif
 
 
     if _sneakingStateID >= 0
+        PSFLogging.WriteLog(4, "[PSF MOVEMENT DIAG] SNEAKING=" + sneaking + " StateID=" + _sneakingStateID)
 
         store.SetState( \
             _sneakingStateID, \
@@ -624,6 +618,7 @@ endif
 
 
     if _swimmingStateID >= 0
+        PSFLogging.WriteLog(4, "[PSF MOVEMENT DIAG] SWIMMING=" + swimming + " StateID=" + _swimmingStateID)
 
         store.SetState( \
             _swimmingStateID, \
@@ -633,14 +628,7 @@ endif
     endif
 
 
-    if _jumpingStateID >= 0
-
-        store.SetState( \
-            _jumpingStateID, \
-            False)
-
-
-    endif
+    ; Jumping state publishing disabled.
 
 
 
@@ -690,6 +678,9 @@ Function StopMonitoring()
 
 
     _monitoring = False
+    UnregisterForActorAction(8)
+    UnregisterForActorAction(10)
+    _weaponEventsRegistered = False
 
 
     UnregisterForUpdate()
@@ -704,3 +695,48 @@ EndFunction
 ;==============================================================================
 ; END OF FILE
 ;==============================================================================
+
+; EVENT-DRIVEN WEAPON DETECTION
+
+Bool _weaponEventsRegistered = False
+
+Function EnsureWeaponEventRegistration()
+    if !_weaponEventsRegistered
+        RegisterForActorAction(8)
+        RegisterForActorAction(10)
+        _weaponEventsRegistered = True
+        PSFLogging.SetCategoryEnabled(4, True)
+        PSFLogging.WriteLog(4, "[PSF WEAPON EVENT] Registered")
+    endif
+EndFunction
+
+Event OnActorAction(Int actionType, Actor akActor, Form akSource, Int aiSlot)
+
+    if !_monitoring || akActor != GetPlayer()
+        return
+    endif
+
+    if actionType != 8 && actionType != 10
+        return
+    endif
+
+    PSFLogging.SetCategoryEnabled(4, True)
+    PSFLogging.WriteLog(4, "[PSF WEAPON EVENT] Received Type=" + actionType)
+
+    PSFRegistry registry = GetRegistry()
+    PSFStateStore store = GetStateStore()
+
+    if registry == None || store == None
+        return
+    endif
+
+    Int weaponID = registry.GetStateID("psf.player.weapondrawn")
+
+    if weaponID > 0
+        Bool drawn = actionType == 8
+        store.SetState(weaponID, drawn)
+        PSFLogging.WriteLog(4, "[PSF WEAPON EVENT] Published Drawn=" + drawn)
+    endif
+
+EndEvent
+

@@ -104,7 +104,9 @@ Bool Function HasLoadFailed()
 EndFunction
 
 Bool Function IsConfigurationReady()
-    Return _initialized && _configurationReady && !_loadFailed
+
+    Return _initialized && _configurationReady && !_loadFailed && _configuration > 0 && _information > 0 && _actions > 0
+
 EndFunction
 
 String Function GetConfigurationPath()
@@ -523,20 +525,23 @@ Bool Function LoadConfigurationH9B2Core()
     String configPath = GetConfigurationPath()
 
     If !JContainers.fileExistsAtPath(configPath)
-        Debug.Trace("[PSF][APIActionConfig] No configuration file exists.")
         _loadFailed = True
         Return False
     EndIf
 
     Int loadedConfig = JValue.readFromFile(configPath)
 
-    If !loadedConfig
+    If loadedConfig <= 0
         Debug.Trace("[PSF][APIActionConfig] ERROR: Cannot read configuration.")
         _loadFailed = True
         Return False
     EndIf
 
+    ; Retain before potentially lengthy validation.
+    JValue.retain(loadedConfig, "PSFAPIActionConfigurationManager")
+
     If !ValidateConfiguration(loadedConfig)
+        JValue.release(loadedConfig)
         Debug.Trace("[PSF][APIActionConfig] ERROR: Invalid configuration.")
         _loadFailed = True
         Return False
@@ -545,7 +550,19 @@ Bool Function LoadConfigurationH9B2Core()
     Int loadedInformation = JMap.getObj(loadedConfig, "information")
     Int loadedActions = JMap.getObj(loadedConfig, "actions")
 
-    _configuration = JValue.releaseAndRetain(_configuration, loadedConfig, "PSFAPIActionConfigurationManager")
+    If !JValue.isMap(loadedInformation) || !JValue.isArray(loadedActions)
+        JValue.release(loadedConfig)
+        _loadFailed = True
+        Debug.Trace("[ACTION CONFIG FIX] Invalid configuration objects.")
+        Return False
+    EndIf
+
+    ; Release the previous root only after the new root is retained.
+    If _configuration > 0
+        JValue.release(_configuration)
+    EndIf
+
+    _configuration = loadedConfig
     _information = loadedInformation
     _actions = loadedActions
 
@@ -553,6 +570,8 @@ Bool Function LoadConfigurationH9B2Core()
     _configurationReady = True
 
     Debug.Trace("[PSF][APIActionConfig] Configuration loaded.")
+    Debug.Trace("[ACTION CONFIG FIX] Root=" + _configuration + " Array=" + _actions + " Count=" + JArray.count(_actions))
+
     Return True
 
 EndFunction
@@ -713,11 +732,17 @@ Int Function GetActionByID(Int aiActionID)
 
     Int actionIndex = FindActionIndexByID(aiActionID)
 
+    Debug.Trace("[ACTION LOOKUP] ID=" + aiActionID + " Ready=" + IsConfigurationReady() + " Initialized=" + _initialized + " LoadFailed=" + _loadFailed + " Root=" + _configuration + " Array=" + _actions + " Count=" + JArray.count(_actions) + " Index=" + actionIndex)
+
     If actionIndex < 0
         Return 0
     EndIf
 
-    Return GetActionByIndex(actionIndex)
+    Int entry = GetActionByIndex(actionIndex)
+
+    Debug.Trace("[ACTION LOOKUP] ID=" + aiActionID + " Result=" + entry)
+
+    Return entry
 
 EndFunction
 

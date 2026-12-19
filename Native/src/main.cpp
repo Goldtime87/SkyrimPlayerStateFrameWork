@@ -23,6 +23,13 @@
 #include <optional>
 #include <cmath>
 
+#include <fstream>
+#include <stdexcept>
+#include <Windows.h>
+#include <bcrypt.h>
+#pragma comment(lib, "bcrypt.lib")
+
+
 namespace
 {
     struct PapyrusResult
@@ -54,10 +61,70 @@ namespace
 
     std::atomic_bool g_argumentCatalogueSnapshotReady{false};
 
+    // Argus native logging categories.
+    // All optional diagnostic categories default to OFF.
+    std::atomic_bool g_argusLogCategories[9]{};
+
+    bool ArgusLogEnabled(std::int32_t category)
+    {
+        if (category < 0 || category >= 9) return false;
+        return g_argusLogCategories[category].load(
+            std::memory_order_relaxed);
+    }
+
+    void NativeSetLogCategory(
+        RE::StaticFunctionTag*,
+        std::int32_t category,
+        bool enabled)
+    {
+        if (category < 0 || category >= 9) return;
+
+        g_argusLogCategories[category].store(
+            enabled, std::memory_order_relaxed);
+    }
+
+    bool NativeIsLogCategoryEnabled(
+        RE::StaticFunctionTag*,
+        std::int32_t category)
+    {
+        return ArgusLogEnabled(category);
+    }
+
+    std::string ArgusSanitizeLogMessage(std::string message)
+    {
+        for (auto& ch : message) {
+            if (ch == '\r' || ch == '\n') ch = ' ';
+        }
+        return message;
+    }
+
+    void NativeWriteArgusLog(
+        RE::StaticFunctionTag*,
+        std::int32_t category,
+        std::string message)
+    {
+        if (!ArgusLogEnabled(category)) return;
+
+        SKSE::log::info(
+            "[ARGUS DIAG {}] {}",
+            category,
+            ArgusSanitizeLogMessage(message));
+    }
+
+    void NativeWriteArgusNotification(
+        RE::StaticFunctionTag*,
+        std::string message)
+    {
+        SKSE::log::info(
+            "[ARGUS NOTIFICATION] {}",
+            ArgusSanitizeLogMessage(message));
+    }
+
     struct APIRequestRecord
     {
         std::mutex mutex;
         bool polling = false; // immutable once inserted into request map
+        std::int32_t logRequestID = 0;
         bool completed = false;
         bool succeeded = false;
         bool supported = false;
@@ -723,11 +790,38 @@ namespace
             _request->succeeded = _request->supported && (_request->type == _request->expectedType);
             _request->completed = true;
 
-            SKSE::log::info(
-                "PSF Bridge: Async request callback completed; type = {}, supported = {}",
-                _request->type,
-                _request->supported
-            );
+            if (!_request->succeeded) {
+                SKSE::log::warn(
+                    "PSF Bridge: API callback unsuccessful; expected={}, received={}, supported={}",
+                    _request->expectedType,
+                    _request->type,
+                    _request->supported);
+            }
+
+            if (ArgusLogEnabled(_request->polling ? 1 : 3)) {
+                std::string value = "None";
+
+                if (_request->type == "Int") {
+                    value = std::to_string(_request->intValue);
+                } else if (_request->type == "Float") {
+                    value = std::to_string(_request->floatValue);
+                } else if (_request->type == "Bool") {
+                    value = _request->boolValue ? "True" : "False";
+                } else if (_request->type == "String") {
+                    value = ArgusSanitizeLogMessage(_request->stringValue);
+                } else if (!_request->supported) {
+                    value = "Unsupported";
+                }
+
+                SKSE::log::info(
+                    "[ARGUS API RESULT] ID={} Polling={} Type={} Value={} Success={} Supported={}",
+                    _request->logRequestID,
+                    _request->polling,
+                    _request->type,
+                    value,
+                    _request->succeeded,
+                    _request->supported);
+            }
         }
 
         void SetObject(
@@ -750,6 +844,279 @@ namespace
         }
 
         return value;
+    }
+
+
+    // PSF_NATIVE_API_INDEX_V1
+
+    struct NativeAPIFunctionRecord
+    {
+        std::int32_t scriptIndex;
+        std::int32_t functionIndex;
+        std::string name;
+        std::string searchName;
+    };
+
+    struct NativeAPIScriptRecord
+    {
+        std::string name;
+        std::string searchName;
+        std::string parent;
+        std::int32_t functionCount = 0;
+    };
+
+    std::vector<NativeAPIScriptRecord> g_nativeAPIScripts;
+    std::vector<NativeAPIFunctionRecord> g_nativeAPIFunctions;
+    std::atomic_bool g_nativeAPIIndexReady{false};
+
+    std::string NativeAPIFileSHA256(const std::string& path)
+    {
+        BCRYPT_ALG_HANDLE algorithm = nullptr;
+        BCRYPT_HASH_HANDLE hash = nullptr;
+
+        std::vector<unsigned char> object;
+
+        struct Cleanup
+        {
+            BCRYPT_ALG_HANDLE& algorithm;
+            BCRYPT_HASH_HANDLE& hash;
+
+            ~Cleanup()
+            {
+                if (hash)
+                    BCryptDestroyHash(hash);
+
+                if (algorithm)
+                    BCryptCloseAlgorithmProvider(algorithm, 0);
+            }
+        } cleanup{algorithm, hash};
+
+        if (BCryptOpenAlgorithmProvider(
+                &algorithm, BCRYPT_SHA256_ALGORITHM,
+                nullptr, 0) < 0)
+            throw std::runtime_error("SHA256 provider failed");
+
+        DWORD objectSize = 0;
+        DWORD returned = 0;
+
+        if (BCryptGetProperty(
+                algorithm, BCRYPT_OBJECT_LENGTH,
+                reinterpret_cast<PUCHAR>(&objectSize),
+                sizeof(objectSize), &returned, 0) < 0)
+            throw std::runtime_error("SHA256 property failed");
+
+        object.resize(objectSize);
+
+        if (BCryptCreateHash(
+                algorithm, &hash, object.data(),
+                objectSize, nullptr, 0, 0) < 0)
+            throw std::runtime_error("SHA256 creation failed");
+
+        std::ifstream file(path, std::ios::binary);
+
+        if (!file)
+            throw std::runtime_error("Catalogue unavailable");
+
+        std::vector<unsigned char> buffer(65536);
+
+        while (file.read(
+                   reinterpret_cast<char*>(buffer.data()),
+                   buffer.size()) || file.gcount() > 0)
+        {
+            if (BCryptHashData(
+                    hash, buffer.data(),
+                    static_cast<ULONG>(file.gcount()), 0) < 0)
+                throw std::runtime_error("SHA256 update failed");
+        }
+
+        if (!file.eof() || file.bad())
+            throw std::runtime_error("Catalogue read failed");
+
+        unsigned char digest[32]{};
+
+        if (BCryptFinishHash(
+                hash, digest, sizeof(digest), 0) < 0)
+            throw std::runtime_error("SHA256 finish failed");
+
+        // Destroy hash before its backing object is released.
+        BCryptDestroyHash(hash);
+        hash = nullptr;
+
+        const char* hex = "0123456789abcdef";
+        std::string result;
+
+        for (auto byte : digest)
+        {
+            result += hex[byte >> 4];
+            result += hex[byte & 15];
+        }
+
+        return result;
+    }
+
+    std::vector<std::string> NativeAPISplit(
+        const std::string& line)
+    {
+        std::vector<std::string> fields;
+        std::size_t start = 0;
+
+        while (true)
+        {
+            auto end = line.find('\t', start);
+
+            fields.push_back(line.substr(start, end - start));
+
+            if (end == std::string::npos)
+                break;
+
+            start = end + 1;
+        }
+
+        return fields;
+    }
+
+    std::int32_t NativeAPIParseIndex(
+        const std::string& value)
+    {
+        std::int32_t result = -1;
+
+        const auto parsed = std::from_chars(
+            value.data(),
+            value.data() + value.size(),
+            result);
+
+        if (parsed.ec != std::errc{} ||
+            parsed.ptr != value.data() + value.size() ||
+            result < 0)
+            throw std::runtime_error("Invalid index integer");
+
+        return result;
+    }
+
+    bool LoadNativeAPISearchIndex()
+    {
+        if (g_nativeAPIIndexReady.load())
+            return true;
+
+        try
+        {
+            const std::string folder = "Data/PSF/API/";
+
+            std::ifstream file(
+                folder + "PSF_API_SearchIndex.tsv",
+                std::ios::binary);
+
+            if (!file)
+                throw std::runtime_error("Search index missing");
+
+            std::string line;
+
+            if (!std::getline(file, line) ||
+                line != "PSF_API_INDEX_V1")
+                throw std::runtime_error("Invalid index version");
+
+            if (!std::getline(file, line))
+                throw std::runtime_error("Missing index header");
+
+            const auto header = NativeAPISplit(line);
+
+            if (header.size() != 4 || header[0] != "H")
+                throw std::runtime_error("Invalid index header");
+
+            const auto expectedScripts =
+                NativeAPIParseIndex(header[2]);
+
+            const auto expectedFunctions =
+                NativeAPIParseIndex(header[3]);
+
+            if (NativeAPIFileSHA256(
+                    folder + "PSF_API_Catalogue.json")
+                != header[1])
+                throw std::runtime_error("Catalogue checksum mismatch");
+
+            std::vector<NativeAPIScriptRecord> scripts;
+            std::vector<NativeAPIFunctionRecord> functions;
+
+            while (std::getline(file, line))
+            {
+                const auto fields = NativeAPISplit(line);
+
+                if (fields.size() != 4)
+                    throw std::runtime_error("Invalid record");
+
+                const auto si = NativeAPIParseIndex(fields[1]);
+
+                if (fields[0] == "S")
+                {
+                    if (si != static_cast<std::int32_t>(
+                            scripts.size()) || fields[2].empty())
+                        throw std::runtime_error("Invalid script index");
+
+                    scripts.push_back({
+                        fields[2],
+                        CatalogueToLower(fields[2]),
+                        fields[3],
+                        0
+                    });
+                }
+                else if (fields[0] == "F")
+                {
+                    if (scripts.empty() ||
+                        si != static_cast<std::int32_t>(
+                            scripts.size() - 1))
+                        throw std::runtime_error("Invalid parent index");
+
+                    const auto fi =
+                        NativeAPIParseIndex(fields[2]);
+
+                    auto& script = scripts.back();
+
+                    if (fi != script.functionCount ||
+                        fields[3].empty())
+                        throw std::runtime_error("Invalid function index");
+
+                    functions.push_back({
+                        si,
+                        fi,
+                        fields[3],
+                        CatalogueToLower(
+                            script.name + "." + fields[3])
+                    });
+
+                    ++script.functionCount;
+                }
+                else
+                {
+                    throw std::runtime_error("Unknown record type");
+                }
+            }
+
+            if (!file.eof() || file.bad() ||
+                scripts.size() != static_cast<std::size_t>(
+                    expectedScripts) ||
+                functions.size() != static_cast<std::size_t>(
+                    expectedFunctions))
+                throw std::runtime_error("Index count mismatch");
+
+            g_nativeAPIScripts = std::move(scripts);
+            g_nativeAPIFunctions = std::move(functions);
+
+            g_nativeAPIIndexReady.store(true);
+
+            SKSE::log::info(
+                "PSF API Index: Ready. Scripts={}, Functions={}",
+                g_nativeAPIScripts.size(),
+                g_nativeAPIFunctions.size());
+
+            return true;
+        }
+        catch (const std::exception& error)
+        {
+            SKSE::log::error(
+                "PSF API Index: {}", error.what());
+
+            return false;
+        }
     }
 
     std::string CatalogueFormatLocalFormID(
@@ -1174,6 +1541,8 @@ namespace
         if (a_message &&
             a_message->type == SKSE::MessagingInterface::kDataLoaded) {
 
+            LoadNativeAPISearchIndex();
+
             g_argumentCatalogueDataLoaded.store(true);
 
             if (!g_argumentCatalogueSnapshotReady.load()) {
@@ -1541,6 +1910,7 @@ std::int32_t BeginAPIRequest(RE::StaticFunctionTag*, std::int32_t a_definitionID
             return 0;
         }
         requestID = g_nextRequestID++;
+        request->logRequestID = requestID;
         g_requests.emplace(requestID, request);
     }
 
@@ -1793,6 +2163,7 @@ static std::int32_t BeginGenericAPIRequestCore(
             if (pollingCount >= 32) return 0;
         }
         requestID = g_nextRequestID++;
+        request->logRequestID = requestID;
         g_requests.emplace(requestID, request);
     }
 
@@ -1851,12 +2222,17 @@ static std::int32_t BeginGenericAPIRequestCore(
         return 0;
     }
 
-    SKSE::log::info(
-        "PSF Bridge: Generic {} request dispatched for {}.{}; ID = {}",
-        parsedRequest.isGlobal ? "global" : "instance",
-        parsedRequest.scriptName,
-        parsedRequest.functionName,
-        requestID);
+    if (ArgusLogEnabled(request->polling ? 0 : 2)) {
+        SKSE::log::info(
+            "[ARGUS API REQUEST] ID={} Polling={} Ticket={} Mode={} Function={}.{} Payload={}",
+            requestID,
+            request->polling,
+            a_ticket,
+            parsedRequest.isGlobal ? "Global" : "Instance",
+            parsedRequest.scriptName,
+            parsedRequest.functionName,
+            ArgusSanitizeLogMessage(a_payload));
+    }
 
     return requestID;
 }
@@ -1941,6 +2317,43 @@ std::vector<std::int32_t> GetPollingBatchStatus(RE::StaticFunctionTag*,
 
 std::int32_t BeginGenericAPIRequest(RE::StaticFunctionTag*, std::string a_payload)
 {
+    // Unified generic dispatch with optional queue credentials.
+    if (a_payload.rfind("PSFQ1|", 0) == 0) {
+        const auto tokenEnd = a_payload.find('|', 6);
+
+        if (tokenEnd == std::string::npos || tokenEnd == 6)
+            return 0;
+
+        const auto ticketEnd = a_payload.find('|', tokenEnd + 1);
+
+        if (ticketEnd == std::string::npos)
+            return 0;
+
+        const auto token = a_payload.substr(6, tokenEnd - 6);
+        const auto ticketText = a_payload.substr(
+            tokenEnd + 1, ticketEnd - tokenEnd - 1);
+
+        std::int32_t ticket = 0;
+
+        const auto parsed = std::from_chars(
+            ticketText.data(),
+            ticketText.data() + ticketText.size(),
+            ticket);
+
+        if (parsed.ec != std::errc{} ||
+            parsed.ptr != ticketText.data() + ticketText.size() ||
+            ticket <= 0)
+            return 0;
+
+        auto payload = a_payload.substr(ticketEnd + 1);
+
+        if (payload.rfind("PSF1|", 0) != 0)
+            return 0;
+
+        return BeginGenericAPIRequestCore(
+            std::move(payload), token, ticket);
+    }
+
     return BeginGenericAPIRequestCore(std::move(a_payload), "", 0);
 }
 
@@ -2170,6 +2583,119 @@ std::int32_t InvalidateRuleAPIActionQueue(RE::StaticFunctionTag*)
 
 // Mutation tickets are unique within the process, including across save loads.
 // Nested configuration operations hold independent tickets.
+//
+// ARGUS NATIVE RUNTIME RULE INDEX
+//
+
+struct RuntimeRuleIndex
+{
+    std::string token;
+
+    std::unordered_map<
+        std::string,
+        std::vector<std::int32_t>> booleanRules;
+
+    std::unordered_map<
+        std::string,
+        std::vector<std::int32_t>> numericRules;
+};
+
+RuntimeRuleIndex g_runtimeRuleIndex;
+
+bool NativeRebuildRuntimeRuleIndex(
+    RE::StaticFunctionTag*,
+    std::string a_token,
+    std::vector<std::string> a_booleanNamespaces,
+    std::vector<std::string> a_numericNamespaces)
+{
+    std::lock_guard<std::mutex> lock(g_requestMapMutex);
+
+    if (RuleActionQueueBlocked() ||
+        a_token.empty() ||
+        a_token != BuildRuleActionQueueToken()) {
+        return false;
+    }
+
+    if (a_booleanNamespaces.size() > 64 ||
+        a_numericNamespaces.size() > 64) {
+        return false;
+    }
+
+    RuntimeRuleIndex next;
+    next.token = a_token;
+
+    std::int32_t booleanCount = 0;
+    std::int32_t numericCount = 0;
+
+    for (std::size_t i = 0;
+         i < a_booleanNamespaces.size(); ++i) {
+
+        if (!a_booleanNamespaces[i].empty()) {
+            next.booleanRules[a_booleanNamespaces[i]]
+                .push_back(static_cast<std::int32_t>(i));
+
+            ++booleanCount;
+        }
+    }
+
+    for (std::size_t i = 0;
+         i < a_numericNamespaces.size(); ++i) {
+
+        if (!a_numericNamespaces[i].empty()) {
+            next.numericRules[a_numericNamespaces[i]]
+                .push_back(static_cast<std::int32_t>(i));
+
+            ++numericCount;
+        }
+    }
+
+    g_runtimeRuleIndex = std::move(next);
+
+    if (ArgusLogEnabled(7)) {
+        SKSE::log::info(
+            "[ARGUS RULE INDEX] Rebuilt Boolean={} Numeric={}",
+            booleanCount, numericCount);
+    }
+
+    return true;
+}
+
+std::vector<std::int32_t> NativeGetMatchingRuleIndices(
+    RE::StaticFunctionTag*,
+    std::string a_token,
+    std::string a_namespace,
+    bool a_numeric)
+{
+    std::lock_guard<std::mutex> lock(g_requestMapMutex);
+
+    if (RuleActionQueueBlocked() ||
+        a_token.empty() ||
+        a_token != BuildRuleActionQueueToken() ||
+        g_runtimeRuleIndex.token != a_token) {
+
+        return {-1};
+    }
+
+    const auto& index = a_numeric
+        ? g_runtimeRuleIndex.numericRules
+        : g_runtimeRuleIndex.booleanRules;
+
+    const auto found = index.find(a_namespace);
+
+    if (found == index.end()) {
+        return {};
+    }
+
+    return found->second;
+}
+
+void NativeInvalidateRuntimeRuleIndex(
+    RE::StaticFunctionTag*)
+{
+    std::lock_guard<std::mutex> lock(g_requestMapMutex);
+    g_runtimeRuleIndex = RuntimeRuleIndex{};
+}
+
 std::int32_t BeginRuleActionMutation(RE::StaticFunctionTag*)
 {
     std::lock_guard<std::mutex> lock(g_requestMapMutex);
@@ -2436,6 +2962,250 @@ std::int32_t ArgumentCatalogueGetRecordFormType(
 }
 
 
+
+// PSF_NATIVE_API_SEARCH_V1
+
+bool NativeAPISearchIsReady(RE::StaticFunctionTag*)
+{
+    return g_nativeAPIIndexReady.load();
+}
+
+std::int32_t NativeAPISearchGetScriptCount(RE::StaticFunctionTag*)
+{
+    if (!g_nativeAPIIndexReady.load())
+        return 0;
+
+    return static_cast<std::int32_t>(
+        g_nativeAPIScripts.size());
+}
+
+std::int32_t NativeAPISearchGetFunctionCount(RE::StaticFunctionTag*)
+{
+    if (!g_nativeAPIIndexReady.load())
+        return 0;
+
+    return static_cast<std::int32_t>(
+        g_nativeAPIFunctions.size());
+}
+
+// Exact internal lookup. The index is immutable after readiness is published.
+std::int32_t NativeAPIFindScriptExact(RE::StaticFunctionTag*, std::string name)
+{
+    if (!g_nativeAPIIndexReady.load() || name.empty()) return -1;
+    const auto key = CatalogueToLower(name);
+    for (std::size_t i = 0; i < g_nativeAPIScripts.size(); ++i) {
+        if (g_nativeAPIScripts[i].searchName == key)
+            return static_cast<std::int32_t>(i);
+    }
+    return -1;
+}
+
+// Returns the LOCAL function index, not the global search result index.
+std::int32_t NativeAPIFindFunctionExact(RE::StaticFunctionTag*, std::int32_t scope, std::string name)
+{
+    if (!g_nativeAPIIndexReady.load() || name.empty() || scope < 0 ||
+        static_cast<std::size_t>(scope) >= g_nativeAPIScripts.size()) return -1;
+    const auto key = g_nativeAPIScripts[scope].searchName + "." + CatalogueToLower(name);
+    for (const auto& fn : g_nativeAPIFunctions) {
+        if (fn.scriptIndex == scope && fn.searchName == key) return fn.functionIndex;
+    }
+    return -1;
+}
+
+std::vector<std::int32_t> NativeAPISearchScripts(
+    RE::StaticFunctionTag*,
+    std::string searchText,
+    std::int32_t category,
+    std::vector<std::string> favourites)
+{
+    std::vector<std::int32_t> results;
+
+    if (!g_nativeAPIIndexReady.load())
+        return results;
+
+    const auto search = CatalogueToLower(searchText);
+
+    const std::unordered_set<std::string> commonScripts = {
+        "actor", "actorbase", "game", "objectreference",
+        "spell", "weather", "utility", "quest", "form",
+        "magiceffect", "activemagiceffect", "globalvariable",
+        "faction", "cell", "location", "race", "armor",
+        "weapon", "potion", "shout", "perk", "keyword",
+        "input", "ui", "math", "stringutil", "skse"
+    };
+
+    std::unordered_set<std::string> favouriteNames;
+
+    for (const auto& name : favourites)
+        favouriteNames.insert(CatalogueToLower(name));
+
+    for (std::size_t i = 0;
+         i < g_nativeAPIScripts.size(); ++i)
+    {
+        const auto& script = g_nativeAPIScripts[i];
+
+        if (script.searchName.empty())
+            continue;
+
+        bool matches = false;
+
+        if (!search.empty())
+        {
+            matches = script.searchName.find(search)
+                != std::string::npos;
+        }
+        else
+        {
+            const char first = script.searchName.front();
+
+            switch (category)
+            {
+                case -1:
+                    matches = true;
+                    break;
+
+                case 0:
+                    matches = commonScripts.contains(
+                        script.searchName);
+                    break;
+
+                case 1:
+                    matches = favouriteNames.contains(
+                        script.searchName);
+                    break;
+
+                case 2:
+                    matches = first >= 'a' && first <= 'f';
+                    break;
+
+                case 3:
+                    matches = first >= 'g' && first <= 'k';
+                    break;
+
+                case 4:
+                    matches = first >= 'l' && first <= 'p';
+                    break;
+
+                case 5:
+                    matches = first >= 'q' && first <= 'u';
+                    break;
+
+                case 6:
+                    matches = first >= 'v' && first <= 'z';
+                    break;
+
+                case 7:
+                    matches = first < 'a' || first > 'z';
+                    break;
+            }
+        }
+
+        if (matches)
+        {
+            results.push_back(
+                static_cast<std::int32_t>(i));
+
+            if (results.size() >= 64)
+                break;
+        }
+    }
+
+    return results;
+}
+
+std::vector<std::int32_t> NativeAPISearchFunctions(
+    RE::StaticFunctionTag*,
+    std::string searchText,
+    std::int32_t scriptScope)
+{
+    std::vector<std::int32_t> results;
+
+    if (!g_nativeAPIIndexReady.load())
+        return results;
+
+    if (scriptScope < -1 ||
+        scriptScope >= static_cast<std::int32_t>(
+            g_nativeAPIScripts.size()))
+        return results;
+
+    const auto search = CatalogueToLower(searchText);
+
+    for (std::size_t i = 0;
+         i < g_nativeAPIFunctions.size(); ++i)
+    {
+        const auto& function = g_nativeAPIFunctions[i];
+
+        if (scriptScope >= 0 &&
+            function.scriptIndex != scriptScope)
+            continue;
+
+        if (!search.empty() &&
+            function.searchName.find(search)
+                == std::string::npos)
+            continue;
+
+        results.push_back(
+            static_cast<std::int32_t>(i));
+
+        if (results.size() >= 64)
+            break;
+    }
+
+    return results;
+}
+
+std::string NativeAPISearchGetScriptName(
+    RE::StaticFunctionTag*,
+    std::int32_t index)
+{
+    if (!g_nativeAPIIndexReady.load() ||
+        index < 0 ||
+        index >= static_cast<std::int32_t>(
+            g_nativeAPIScripts.size()))
+        return "";
+
+    return g_nativeAPIScripts[index].name;
+}
+
+std::string NativeAPISearchGetFunctionName(
+    RE::StaticFunctionTag*,
+    std::int32_t index)
+{
+    if (!g_nativeAPIIndexReady.load() ||
+        index < 0 ||
+        index >= static_cast<std::int32_t>(
+            g_nativeAPIFunctions.size()))
+        return "";
+
+    return g_nativeAPIFunctions[index].name;
+}
+
+std::int32_t NativeAPISearchGetFunctionScriptIndex(
+    RE::StaticFunctionTag*,
+    std::int32_t index)
+{
+    if (!g_nativeAPIIndexReady.load() ||
+        index < 0 ||
+        index >= static_cast<std::int32_t>(
+            g_nativeAPIFunctions.size()))
+        return -1;
+
+    return g_nativeAPIFunctions[index].scriptIndex;
+}
+
+std::int32_t NativeAPISearchGetFunctionLocalIndex(
+    RE::StaticFunctionTag*,
+    std::int32_t index)
+{
+    if (!g_nativeAPIIndexReady.load() ||
+        index < 0 ||
+        index >= static_cast<std::int32_t>(
+            g_nativeAPIFunctions.size()))
+        return -1;
+
+    return g_nativeAPIFunctions[index].functionIndex;
+}
+
 bool RegisterPapyrusFunctions(RE::BSScript::IVirtualMachine* vm)
 {
     if (!vm) {
@@ -2443,6 +3213,24 @@ bool RegisterPapyrusFunctions(RE::BSScript::IVirtualMachine* vm)
         return false;
     }
 
+
+
+    vm->RegisterFunction("SetCategoryEnabled", "PSFLogging", NativeSetLogCategory);
+    vm->RegisterFunction("IsCategoryEnabled", "PSFLogging", NativeIsLogCategoryEnabled);
+    vm->RegisterFunction("WriteLog", "PSFLogging", NativeWriteArgusLog);
+    vm->RegisterFunction("WriteNotification", "PSFLogging", NativeWriteArgusNotification);
+
+    vm->RegisterFunction("IsReady", "PSFAPISearch", NativeAPISearchIsReady);
+    vm->RegisterFunction("GetScriptCount", "PSFAPISearch", NativeAPISearchGetScriptCount);
+    vm->RegisterFunction("GetFunctionCount", "PSFAPISearch", NativeAPISearchGetFunctionCount);
+    vm->RegisterFunction("FindScriptExact", "PSFAPISearch", NativeAPIFindScriptExact);
+    vm->RegisterFunction("FindFunctionExact", "PSFAPISearch", NativeAPIFindFunctionExact);
+    vm->RegisterFunction("SearchScripts", "PSFAPISearch", NativeAPISearchScripts);
+    vm->RegisterFunction("SearchFunctions", "PSFAPISearch", NativeAPISearchFunctions);
+    vm->RegisterFunction("GetScriptName", "PSFAPISearch", NativeAPISearchGetScriptName);
+    vm->RegisterFunction("GetFunctionName", "PSFAPISearch", NativeAPISearchGetFunctionName);
+    vm->RegisterFunction("GetFunctionScriptIndex", "PSFAPISearch", NativeAPISearchGetFunctionScriptIndex);
+    vm->RegisterFunction("GetFunctionLocalIndex", "PSFAPISearch", NativeAPISearchGetFunctionLocalIndex);
 
     vm->RegisterFunction("BeginAPIRequest", "PSFAPIExecutionManager", BeginAPIRequest);
     vm->RegisterFunction("BeginGenericAPIRequest", "PSFAPIExecutionManager", BeginGenericAPIRequest);
@@ -2466,6 +3254,9 @@ bool RegisterPapyrusFunctions(RE::BSScript::IVirtualMachine* vm)
     vm->RegisterFunction("IsRuleAPIActionClaimCurrent", "PSFAPIExecutionManager", IsRuleAPIActionClaimCurrent);
     vm->RegisterFunction("FinishRuleAPIAction", "PSFAPIExecutionManager", FinishRuleAPIAction);
     vm->RegisterFunction("InvalidateRuleAPIActionQueue", "PSFAPIExecutionManager", InvalidateRuleAPIActionQueue);
+    vm->RegisterFunction("RebuildRuntimeRuleIndex", "PSFAPIExecutionManager", NativeRebuildRuntimeRuleIndex);
+    vm->RegisterFunction("GetMatchingRuleIndices", "PSFAPIExecutionManager", NativeGetMatchingRuleIndices);
+    vm->RegisterFunction("InvalidateRuntimeRuleIndex", "PSFAPIExecutionManager", NativeInvalidateRuntimeRuleIndex);
     vm->RegisterFunction("BeginRuleActionMutation", "PSFAPIExecutionManager", BeginRuleActionMutation);
     vm->RegisterFunction("EndRuleActionMutation", "PSFAPIExecutionManager", EndRuleActionMutation);
     vm->RegisterFunction("FaultRuleActionQueue", "PSFAPIExecutionManager", FaultRuleActionQueue);

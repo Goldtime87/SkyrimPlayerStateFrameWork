@@ -31,7 +31,7 @@ Scriptname PSFAdapter extends Quest
 
 String PSFPluginName = "PSF_Framework.esp"
 
-Int PSFServiceHubLocalFormID = 0x0D64
+Int PSFServiceHubLocalFormID = 0x48AE
 
 
 ;==============================================================================
@@ -108,6 +108,7 @@ Function RegisterSelf()
 
         Debug.Trace("[PSF] Adapter: Plugin = " + PSFPluginName)
 
+        PSFServiceHubLocalFormID = 0x48AE
         Debug.Trace("[PSF] Adapter: Local FormID = " + PSFServiceHubLocalFormID)
 
 

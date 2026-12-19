@@ -10,10 +10,10 @@ Scriptname PSFBootStrap extends Quest
 ;     Master startup controller for PSF.
 ;
 ; Responsibilities:
-;     • Wait for Service Hub
-;     • Register core states
-;     • Initialize framework managers
-;     • Provide deterministic startup order
+;     ??? Wait for Service Hub
+;     ??? Register core states
+;     ??? Initialize framework managers
+;     ??? Provide deterministic startup order
 ;
 ; Version:
 ;     2.0.0
@@ -211,3 +211,76 @@ EndFunction
 ;==============================================================================
 ; END OF FILE
 ;==============================================================================
+Function ResetKeyInputAdapter()
+
+    if ServiceHub == None
+        return
+    endif
+
+    PSFAdapterManager manager = ServiceHub.GetAdapterManager()
+
+    if manager == None
+        return
+    endif
+
+    Int i = 0
+
+    while i < manager.GetAdapterCount()
+
+        PSFAdapter adapter = manager.GetAdapterByIndex(i)
+
+        if adapter != None
+
+            if adapter.GetAdapterID() == "psf.keys"
+
+                PSFKeyInputAdapter keyAdapter = adapter as PSFKeyInputAdapter
+
+                if keyAdapter != None
+                    keyAdapter.ResetKeyRuntime()
+                endif
+
+                return
+
+            endif
+
+        endif
+
+        i += 1
+
+    endwhile
+
+EndFunction
+
+
+Function ResetMovementProvider()
+
+    if ServiceHub == None
+        return
+    endif
+
+    if !ServiceHub.IsInitialized()
+        return
+    endif
+
+    PSFProviderManager manager = ServiceHub.GetProviderManager()
+
+    if manager == None
+        return
+    endif
+
+    PSFMovementProvider movement = manager.MovementProvider
+
+    if movement == None
+        return
+    endif
+
+    if !movement.IsInitialized()
+        return
+    endif
+
+    movement.StartMonitoring()
+
+    PSFLogging.WriteLog(8, "[PSF MOVEMENT] Runtime monitoring restarted.")
+
+EndFunction
+

@@ -31,7 +31,7 @@ Int[] _batchEntries
 Int[] _batchConfig
 Int[] _batchCatalogue
 Float[] _batchStarted
-Int _pollingCapacity = 8
+Int _pollingCapacity = 1
 Int[] _scheduleIDs
 Int[] _schedulePriorities
 Float[] _scheduleIntervals
@@ -80,10 +80,11 @@ Event OnUpdate()
     endif
 
     ; Process all configured API inputs through the shared scheduler.
+    PSFLogging.SetCategoryEnabled(7, True)
     Float perfStart = Utility.GetCurrentRealTime()
     ProcessAPIEntries()
     Float perfElapsed = Utility.GetCurrentRealTime() - perfStart
-    Debug.Trace("[PSF POLL PERF] Processing=" + perfElapsed + " Scheduler=" + 0.1 + " Start=" + perfStart)
+    PSFLogging.WriteLog(7, "[PSF POLL PERF] Processing=" + perfElapsed + " Scheduler=" + 0.1 + " Start=" + perfStart)
 
     ; Schedule the next runtime update.
     RegisterForSingleUpdate(0.1)
@@ -602,6 +603,8 @@ Bool Function EnsureRuntimeSession()
 
         ResetBatchSlots()
 
+        ResetHotkeyRuntime()
+
         ; Polling timestamps are only valid within their original session.
         _scheduleIDs = new Int[100]
         _nextPollAt = new Float[100]
@@ -795,6 +798,12 @@ Function ProcessAPIEntries()
         _nextPollAt = new Float[100]
         _nextEntryIndex = 0
 
+        UnregisterForAllKeys()
+        _hotkeyEntryIDs = new Int[100]
+        _hotkeyCodes = new Int[100]
+        _hotkeyEdges = new Int[100]
+        _hotkeyPending = new Int[100]
+
         _schedulePriorities = new Int[100]
         _scheduleIntervals = new Float[100]
         _stablePayload = new Bool[100]
@@ -805,7 +814,17 @@ Function ProcessAPIEntries()
             if savedEntry && JMap.getInt(savedEntry, "enabled") == 1
                 String savedKind = JMap.getStr(savedEntry, "returnType")
                 if savedKind == "Bool" || savedKind == "Int" || savedKind == "Float"
-                    _scheduleIDs[scan] = JMap.getInt(savedEntry, "id")
+                    Int savedID = JMap.getInt(savedEntry, "id")
+                    Int triggerMode = _configurationManager.GetAdapterTriggerMode(savedEntry)
+
+                    if triggerMode == 1
+                        _hotkeyEntryIDs[scan] = savedID
+                        _hotkeyCodes[scan] = _configurationManager.GetAdapterTriggerKey(savedEntry)
+                        _hotkeyEdges[scan] = _configurationManager.GetAdapterTriggerEdge(savedEntry)
+                        _scheduleIDs[scan] = 0
+                    else
+                        _scheduleIDs[scan] = savedID
+                    endif
                     _schedulePriorities[scan] = _configurationManager.GetAdapterPollingPriority(savedEntry)
                     Float savedInterval = JMap.getFlt(savedEntry, "updateInterval")
                     if savedInterval < 0.1
@@ -829,9 +848,12 @@ Function ProcessAPIEntries()
         _staticCacheConfigurationRevision = configurationRevision
         _staticCacheCatalogueRevision = catalogueRevision
 
+        RegisterConfiguredHotkeys()
         Debug.Trace("[PSF API CACHE] Static validation cache reset.")
 
     endif
+
+    ActivatePendingHotkeys(now)
 
     ; Native selector ranks cached due times and excludes all pending entry IDs.
     Int[] selected = PSFAPIExecutionManager.SelectPollingSlots(_scheduleIDs, _nextPollAt, _schedulePriorities, _batchEntries, now, capacity, _runtimeSessionID)
@@ -842,7 +864,11 @@ Function ProcessAPIEntries()
     while pick < freeCount && selected[pick] > 0
         Int slot = selected[pick] - 1
         Int entryID = _scheduleIDs[slot]
-        _nextPollAt[slot] = now + _scheduleIntervals[slot]
+        if _hotkeyEntryIDs[slot] > 0
+            _nextPollAt[slot] = now + 0.1
+        else
+            _nextPollAt[slot] = now + _scheduleIntervals[slot]
+        endif
         String preparedPayload = ""
         if _stablePayload[slot] && _staticValidated[slot] && _preparedPayloads[slot] != ""
             preparedPayload = _preparedPayloads[slot]
@@ -966,6 +992,20 @@ Function ProcessAPIEntries()
                 while _batchRequests[bi] > 0
                     bi += 1
                 endwhile
+                Int hotkeySlot = scheduleSlots[j]
+
+                if _hotkeyEntryIDs[hotkeySlot] > 0
+
+                    if _hotkeyPending[hotkeySlot] > 0
+                        _hotkeyPending[hotkeySlot] = _hotkeyPending[hotkeySlot] - 1
+                    endif
+
+                    _scheduleIDs[hotkeySlot] = 0
+
+                    PSFLogging.WriteLog(7, "[ARGUS HOTKEY] Dispatched Entry=" + entryIDs[j] + " Request=" + ids[j] + " Remaining=" + _hotkeyPending[hotkeySlot])
+
+                endif
+
                 _batchRequests[bi] = ids[j]
                 _batchEntries[bi] = entryIDs[j]
                 _batchConfig[bi] = configurationRevision
@@ -979,9 +1019,9 @@ Function ProcessAPIEntries()
             endif
             j += 1
         endwhile
-        Debug.Trace("[PSF POLL BATCH] Prepared=" + prepared + " Accepted=" + accepted + " Collected=" + collected + " Outstanding=" + (outstanding + accepted) + " CacheHits=" + stableHits + " Capacity=" + capacity + " Prepare=" + (dispatchStart - profPreviousDone) + " Publish=" + profPublish + " Total=" + (Utility.GetCurrentRealTime() - now))
+        PSFLogging.WriteLog(7, "[PSF POLL BATCH] Prepared=" + prepared + " Accepted=" + accepted + " Collected=" + collected + " Outstanding=" + (outstanding + accepted) + " CacheHits=" + stableHits + " Capacity=" + capacity + " Prepare=" + (dispatchStart - profPreviousDone) + " Publish=" + profPublish + " Total=" + (Utility.GetCurrentRealTime() - now))
     elseif collected > 0
-        Debug.Trace("[PSF POLL BATCH] Prepared=0 Accepted=0 Collected=" + collected + " Outstanding=" + outstanding + " Publish=" + profPublish + " Total=" + (Utility.GetCurrentRealTime() - now))
+        PSFLogging.WriteLog(7, "[PSF POLL BATCH] Prepared=0 Accepted=0 Collected=" + collected + " Outstanding=" + outstanding + " Publish=" + profPublish + " Total=" + (Utility.GetCurrentRealTime() - now))
     endif
 
 EndFunction
@@ -1044,10 +1084,6 @@ String Function ValidateRuntimeAPIEntryResolved(Int aiEntry, Bool abStaticAlread
         String returnType = JMap.getStr(aiEntry, "returnType")
         String targetID = JMap.getStr(aiEntry, "targetFormID")
 
-        if !metadata.IsRuntimeAPIApproved(apiScriptName, functionName)
-            return "Function not approved for runtime polling"
-        endif
-
         Int scriptObject = metadata.FindScript(apiScriptName)
 
         if scriptObject <= 0
@@ -1058,6 +1094,11 @@ String Function ValidateRuntimeAPIEntryResolved(Int aiEntry, Bool abStaticAlread
 
         if functionObject <= 0
             return "Function not found"
+        endif
+
+        String eligibilityError = metadata.GetRuntimeAPIEligibilityError(apiScriptName, functionObject)
+        if eligibilityError != ""
+            return eligibilityError
         endif
 
         if returnType != "Bool" && returnType != "Int" && returnType != "Float"
@@ -1203,5 +1244,161 @@ Bool Function ArePollingRevisionsCurrent(Int aiConfigurationRevision, Int aiCata
     String currentSession = PSFAPIExecutionManager.GetRuntimeSessionID()
 
     return currentSession != "" && currentSession == _runtimeSessionID
+
+EndFunction
+
+
+; ARGUS HOTKEY RUNTIME STORAGE
+
+Int[] _hotkeyEntryIDs
+Int[] _hotkeyCodes
+Int[] _hotkeyEdges
+Int[] _hotkeyPending
+
+
+; ARGUS HOTKEY REGISTRATION
+
+Function RegisterConfiguredHotkeys()
+
+    if !_hotkeyEntryIDs || !_hotkeyCodes
+        return
+    endif
+
+    Int i = 0
+
+    while i < _hotkeyEntryIDs.Length
+
+        if _hotkeyEntryIDs[i] > 0
+
+            Int keyCode = _hotkeyCodes[i]
+
+            if keyCode >= 1 && keyCode <= 281
+
+                RegisterForKey(keyCode)
+
+                PSFLogging.WriteLog(7, "[ARGUS HOTKEY] Registered Entry=" + _hotkeyEntryIDs[i] + " Key=" + keyCode)
+
+            endif
+
+        endif
+
+        i += 1
+
+    endwhile
+
+EndFunction
+
+
+; ARGUS HOTKEY EVENT HANDLERS
+
+Event OnKeyDown(Int aiKeyCode)
+
+    QueueHotkeyTrigger(aiKeyCode, 0)
+
+EndEvent
+
+
+Event OnKeyUp(Int aiKeyCode, Float afHoldTime)
+
+    QueueHotkeyTrigger(aiKeyCode, 1)
+
+EndEvent
+
+
+Function QueueHotkeyTrigger(Int aiKeyCode, Int aiEdge)
+
+    if !IsInitialized() || _configurationManager == None
+        return
+    endif
+
+    if Utility.IsInMenuMode()
+        return
+    endif
+
+    if PSFAPIExecutionManager.GetRuntimeSessionID() != _runtimeSessionID
+        return
+    endif
+
+    if !_hotkeyEntryIDs || !_hotkeyCodes || !_hotkeyEdges || !_hotkeyPending
+        return
+    endif
+
+    Int i = 0
+
+    while i < _hotkeyEntryIDs.Length
+
+        if _hotkeyEntryIDs[i] > 0 && _hotkeyCodes[i] == aiKeyCode
+
+            if _hotkeyEdges[i] == aiEdge || _hotkeyEdges[i] == 2
+
+                if _hotkeyPending[i] < 8
+
+                    _hotkeyPending[i] = _hotkeyPending[i] + 1
+
+                    PSFLogging.WriteLog(7, "[ARGUS HOTKEY] Triggered Entry=" + _hotkeyEntryIDs[i] + " Key=" + aiKeyCode + " Edge=" + aiEdge + " Pending=" + _hotkeyPending[i])
+
+                else
+
+                    PSFLogging.WriteLog(7, "[ARGUS HOTKEY] Pending limit reached Entry=" + _hotkeyEntryIDs[i])
+
+                endif
+
+            endif
+
+        endif
+
+        i += 1
+
+    endwhile
+
+EndFunction
+
+
+; ARGUS HOTKEY SCHEDULER INTEGRATION
+
+Function ActivatePendingHotkeys(Float afNow)
+
+    if !_hotkeyEntryIDs || !_hotkeyPending
+        return
+    endif
+
+    Int i = 0
+
+    while i < _hotkeyEntryIDs.Length
+
+        if _hotkeyEntryIDs[i] > 0
+
+            if _hotkeyPending[i] > 0
+
+                _scheduleIDs[i] = _hotkeyEntryIDs[i]
+                ; Preserve the existing scheduler retry deadline.
+
+            else
+
+                _scheduleIDs[i] = 0
+
+            endif
+
+        endif
+
+        i += 1
+
+    endwhile
+
+EndFunction
+
+
+; ARGUS HOTKEY SESSION CLEANUP
+
+Function ResetHotkeyRuntime()
+
+    UnregisterForAllKeys()
+
+    _hotkeyEntryIDs = new Int[100]
+    _hotkeyCodes = new Int[100]
+    _hotkeyEdges = new Int[100]
+    _hotkeyPending = new Int[100]
+
+    PSFLogging.WriteLog(7, "[ARGUS HOTKEY] Runtime session reset.")
 
 EndFunction

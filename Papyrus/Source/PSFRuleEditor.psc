@@ -494,7 +494,7 @@ if aiOperator < 0
     return False
 endif
 
-if aiOperator > 5
+if aiOperator > 8
     return False
 endif
 
@@ -1081,6 +1081,10 @@ EndFunction
 Int Function CreateConfiguredNumericAdapterRule(String asNamespace, Int aiOperator, Float afThreshold, Int aiActionID, Int aiExecutionMode, Float afExecutionInterval, String asMessage, Bool abEnabled)
 
 
+if aiOperator >= 6 && aiExecutionMode != _mcmData.EXECUTION_ONCE
+    return -1
+endif
+
 Int ruleID = CreateNumericRule(asNamespace, aiOperator, afThreshold, aiActionID)
 
 if ruleID < 0
@@ -1134,7 +1138,7 @@ if asFunctionName == ""
 
 endif
 
-if !ValidateOperator(aiOperator)
+if aiOperator > 5 || !ValidateOperator(aiOperator)
 
     Debug.Trace("[PSF] ERROR: Invalid Numeric Operator.")
 

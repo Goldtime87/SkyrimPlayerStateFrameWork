@@ -76,7 +76,10 @@ Int[] NumericThresholdOptions
 Int[] NumericEnabledOptions
 Int[] NumericExecutionModeOptions
 Int[] NumericExecutionIntervalOptions
+Int[] NumericDebugNotificationOptions
+Int[] NumericHUDNotificationOptions
 Int[] NumericMessageOptions
+Int[] NumericRuleNameOptions
 Int[] NumericDeleteOptions
 ;==============================================================================
 ; IMPORT RULE OPTIONS
@@ -88,6 +91,9 @@ Int OptionImportSelectedRule
 
 Int SelectedImportRuleIndex = 0
 String[] ImportRuleNames
+String[] StandaloneImportFiles
+String StandaloneBooleanFile = ""
+String StandaloneNumericFile = ""
 
 
 ;==============================================================================
@@ -119,11 +125,22 @@ Int[] BooleanRequiredOptions
 Int[] BooleanEnabledOptions
 Int[] BooleanExecutionModeOptions
 Int[] BooleanExecutionIntervalOptions
+Int[] BooleanDebugNotificationOptions
+Int[] BooleanHUDNotificationOptions
 Int[] BooleanMessageOptions
+Int[] BooleanRuleNameOptions
 Int[] BooleanDeleteOptions
 
 String BooleanRuleSearch = ""
 Int OptionBooleanRuleSearch
+Int BooleanListPage = 0
+Int BooleanListPageCount = 1
+Int OptionBooleanListPrevious = -1
+Int OptionBooleanListNext = -1
+Int NumericListPage = 0
+Int NumericListPageCount = 1
+Int OptionNumericListPrevious = -1
+Int OptionNumericListNext = -1
 
 ;==============================================================================
 ; BOOLEAN ADAPTER RULE EDITOR
@@ -145,6 +162,12 @@ Int NewBooleanActionID = -1
 Int NewBooleanExecutionMode = 0
 Float NewBooleanExecutionInterval = 0.0
 String NewBooleanAdapterMessage = ""
+String NewBooleanRuleName = ""
+Int OptionNewBooleanRuleName = -1
+Bool NewBooleanDebugNotification = False
+Bool NewBooleanHUDNotification = False
+Int OptionNewBooleanDebugNotification = -1
+Int OptionNewBooleanHUDNotification = -1
 
 
 ;==============================================================================
@@ -229,6 +252,15 @@ Int OptionAPIAdapterInterval = -1
 Int OptionAPIAdapterPriority = -1
 Int OptionAPIPollingCapacity = -1
 Int NewAPIAdapterPriority = 1
+
+; ARGUS API INPUT TRIGGER EDITOR
+Int NewAPIAdapterTriggerMode = 0
+Int NewAPIAdapterTriggerKey = -1
+Int NewAPIAdapterTriggerEdge = 0
+
+Int OptionAPIAdapterTriggerMode = -1
+Int OptionAPIAdapterTriggerKey = -1
+Int OptionAPIAdapterTriggerEdge = -1
 Int OptionAPIAdapterSave = -1
 Int OptionAPIAdapterNew = -1
 Int OptionAPIAdapterLoad = -1
@@ -346,6 +378,12 @@ Int NewNumericActionID = -1
 Int NewNumericExecutionMode = 0
 Float NewNumericExecutionInterval = 0.0
 String NewNumericMessage = ""
+String NewNumericRuleName = ""
+Int OptionNewNumericRuleName = -1
+Bool NewNumericDebugNotification = False
+Bool NewNumericHUDNotification = False
+Int OptionNewNumericDebugNotification = -1
+Int OptionNewNumericHUDNotification = -1
 
 
 ;==============================================================================
@@ -368,7 +406,7 @@ Event OnConfigInit()
     APIArgumentFunctionObject = 0
     ModName = "ARGUS [PSF]"
 
-    Pages = new String[10]
+    Pages = new String[11]
 
 Pages[0] = "Settings"
 Pages[1] = "Status"
@@ -383,12 +421,14 @@ Pages[6] = "Numeric Rules"
 Pages[7] = "Diagnostics"
         Pages[8] = "API Catalogue"
 Pages[9] = "API Action Configuration"
+    Pages[10] = "Key Input Configuration"
 
 BooleanRequiredOptions = new Int[64]
 BooleanEnabledOptions = new Int[64]
 BooleanExecutionModeOptions = new Int[64]
 BooleanExecutionIntervalOptions = new Int[64]
 BooleanMessageOptions = new Int[64]
+    BooleanRuleNameOptions = new Int[64]
 BooleanDeleteOptions = new Int[64]
 
 NumericOperatorOptions = new Int[64]
@@ -397,6 +437,7 @@ NumericEnabledOptions = new Int[64]
 NumericExecutionModeOptions = new Int[64]
 NumericExecutionIntervalOptions = new Int[64]
 NumericMessageOptions = new Int[64]
+    NumericRuleNameOptions = new Int[64]
 NumericDeleteOptions = new Int[64]
     if ServiceHub == None
 
@@ -467,6 +508,9 @@ endif
     NewBooleanExecutionMode = 0
     NewBooleanExecutionInterval = 0.0
     NewBooleanAdapterMessage = ""
+    NewBooleanRuleName = ""
+    NewBooleanDebugNotification = False
+    NewBooleanHUDNotification = False
 
     ;----------------------------------------------------------------------
     ; API Boolean editor defaults
@@ -479,6 +523,8 @@ endif
     BooleanAPISelectedFunctionObject = 0
 
     BooleanAPIScriptSearch = ""
+
+    RC2ResetScriptPage(False)
     BooleanAPIFunctionSearch = ""
 
     NewBooleanAPIRequired = True
@@ -486,6 +532,9 @@ endif
     NewBooleanAPIExecutionMode = 0
     NewBooleanAPIExecutionInterval = 0.0
     NewBooleanAPIMessage = ""
+    NewBooleanRuleName = ""
+    NewBooleanDebugNotification = False
+    NewBooleanHUDNotification = False
 
     ;----------------------------------------------------------------------
     ; Numeric editor defaults
@@ -509,6 +558,9 @@ endif
     NewNumericExecutionMode = 0
     NewNumericExecutionInterval = 0.0
     NewNumericMessage = ""
+    NewNumericRuleName = ""
+    NewNumericDebugNotification = False
+    NewNumericHUDNotification = False
 
     ;----------------------------------------------------------------------
     ; Import selection defaults
@@ -565,6 +617,13 @@ EndFunction
 ;==============================================================================
 
 Event OnPageReset(String Page)
+
+    if Page == "Key Input Configuration"
+        DrawKeyInputConfigurationPage()
+        return
+    endif
+
+
     ResetAPIActionCatalogueOptionIDs()
     ResetAPIInputCatalogueOptionIDs()
 
@@ -578,6 +637,7 @@ Event OnPageReset(String Page)
     ; Reset cross-page menu option IDs
     OptionAPIAdapterTargetType = -1
     OptionImportRuleSelection = -1
+    OptionImportSelectedRule = -1
     OptionBooleanState = -1
     OptionNumericState = -1
     OptionBooleanAction = -1
@@ -1050,6 +1110,8 @@ Bool Function SaveAPIFavourites()
 EndFunction
 
 Bool Function ToggleAPIScriptFavourite(String asName)
+    RC2ResetScriptPage(False)
+    RC2ResetScriptPage(True)
 
     if asName == ""
         return False
@@ -1186,104 +1248,411 @@ Bool Function MatchesAPIScriptCategory(String asName, String asSearch, Int aiCat
 
 EndFunction
 
-String[] Function BuildFilteredAPIScriptOptions(String asSearch, Int aiCategory)
+Int[] RC1FScriptMenuIndices
+String[] RC1FScriptMenuNames
+String RC1FScriptMenuSearch
+Int RC1FScriptMenuCategory = -99
+Int RC1FScriptMenuRevision = -1
 
-    String[] buffer = new String[64]
-    Int count = 0
+Int RC2CachedOffset = -1
+String RC2CachedPage = ""
+Int RC2InputOffset = 0
+Int RC2ActionOffset = 0
+Int RC2NextOffset = -1
+Int RC2PrevMenuIndex = -1
+Int RC2NextMenuIndex = -1
+Int[] RC2InputHistory
+Int[] RC2ActionHistory
+Int RC2InputPage = 0
+Int RC2ActionPage = 0
+
+String Function RC2Lower(String asText)
+    String result = ""
     Int i = 0
-    Int scriptObject
-    String browserScriptName
+    Int n = StringUtil.GetLength(asText)
+    While i < n
+        Int code = StringUtil.AsOrd(StringUtil.Substring(asText, i, 1))
+        if code >= 65 && code <= 90
+            code += 32
+        endif
+        result += StringUtil.AsChar(code)
+        i += 1
+    EndWhile
+    return result
+EndFunction
 
+; RC1F.2A: local arrays only. No persistent array cache or dynamic SKSE allocation.
+Function RC2ResetScriptPage(Bool abAction)
+    if abAction
+        RC2ActionPage = 0
+    else
+        RC2InputPage = 0
+    endif
+EndFunction
+
+Int Function RC2CurrentScriptPage()
+    if CurrentPage == "API Action Configuration"
+        return RC2ActionPage
+    endif
+    return RC2InputPage
+EndFunction
+
+; Slot zero is the row count. Nonnegative values are catalogue indices.
+; -2 and -3 are Previous and Next. -4 means catalogue unavailable.
+Int[] Function RC2BuildScriptRows(String asSearch, Int aiCategory)
+    Int[] rows = new Int[67]
+    rows[0] = 0
     if APIManager == None
-        String[] unavailable = new String[1]
-        unavailable[0] = "API Manager unavailable"
-        return unavailable
+        rows[0] = 1
+        rows[1] = -4
+        return rows
     endif
-
-    if !APIManager.IsReady()
-        String[] notReady = new String[1]
-        notReady[0] = "API Catalogue not ready"
-        return notReady
+    Int browser = APIManager.GetPreparedScriptBrowser()
+    if browser <= 0
+        rows[0] = 1
+        rows[1] = -4
+        return rows
     endif
-
-    Int scriptCount = APIManager.GetScriptCount()
-
-    While i < scriptCount && count < 64
-
-        scriptObject = APIManager.GetScriptByIndex(i)
-
-        if scriptObject > 0
-            browserScriptName = APIManager.GetScriptName(scriptObject)
-
-            if MatchesAPIScriptCategory(browserScriptName, asSearch, aiCategory)
-                buffer[count] = browserScriptName
-                count += 1
+    Int namesObject = JMap.getObj(browser, "names", 0)
+    Int lowerObject = JMap.getObj(browser, "lower_names", 0)
+    Int exactObject = JMap.getObj(browser, "exact", 0)
+    String search = RC2Lower(asSearch)
+    Int searchLength = StringUtil.GetLength(search)
+    Int candidates = 0
+    Int exactIndex = -1
+    Bool favouritesOnly = search == "" && aiCategory == 1
+    if search != ""
+        exactIndex = JMap.getInt(exactObject, search, -1)
+        Int gramLength = searchLength
+        if gramLength > 3
+            gramLength = 3
+        endif
+        Int gramMap = JMap.getObj(browser, "grams", 0)
+        candidates = JMap.getObj(gramMap, StringUtil.Substring(search, 0, gramLength), 0)
+        if gramLength == 3 && candidates > 0
+            Int gramOffset = 1
+            Int gramTotal = searchLength - 2
+            Int smallest = JArray.count(candidates)
+            While gramOffset < gramTotal && candidates > 0
+                Int candidateGram = JMap.getObj(gramMap, StringUtil.Substring(search, gramOffset, 3), 0)
+                if candidateGram <= 0
+                    candidates = 0
+                elseif JArray.count(candidateGram) < smallest
+                    candidates = candidateGram
+                    smallest = JArray.count(candidateGram)
+                endif
+                gramOffset += 1
+            EndWhile
+        endif
+    elseif favouritesOnly
+        if EnsureAPIFavouritesLoaded()
+            candidates = APIFavouritesObject
+        endif
+    else
+        candidates = JMap.getObj(JMap.getObj(browser, "categories", 0), aiCategory as String, 0)
+    endif
+    Int total = 0
+    if candidates > 0
+        total = JArray.count(candidates)
+    endif
+    Int pageNo = RC2CurrentScriptPage()
+    if pageNo < 0
+        pageNo = 0
+    endif
+    Int skipCount = pageNo * 64
+    Int matched = 0
+    Int rowCount = 0
+    Int cursor = 0
+    Bool more = False
+    ; Plain categories are pre-grouped: jump directly to the requested page.
+    if search == "" && !favouritesOnly
+        cursor = skipCount
+        matched = skipCount
+    endif
+    if exactIndex >= 0
+        if skipCount == 0
+            rowCount = 1
+            rows[1] = exactIndex
+        endif
+        matched = 1
+    endif
+    While cursor < total && !more
+        Int si = -1
+        if favouritesOnly
+            si = JMap.getInt(exactObject, RC2Lower(JArray.getStr(candidates, cursor)), -1)
+        else
+            si = JArray.getInt(candidates, cursor, -1)
+        endif
+        if si >= 0 && si != exactIndex
+            Bool matches = True
+            if searchLength > 3
+                matches = StringUtil.Find(JArray.getStr(lowerObject, si), search) >= 0
+            endif
+            if matches
+                if matched >= skipCount
+                    if rowCount < 64
+                        rowCount += 1
+                        rows[rowCount] = si
+                    else
+                        more = True
+                    endif
+                endif
+                matched += 1
             endif
         endif
-
-        i += 1
-
+        cursor += 1
     EndWhile
-
-    if count == 0
-        String[] emptyOptions = new String[1]
-        emptyOptions[0] = "No matching API scripts"
-        return emptyOptions
+    if pageNo > 0
+        rowCount += 1
+        rows[rowCount] = -2
     endif
+    if more
+        rowCount += 1
+        rows[rowCount] = -3
+    endif
+    rows[0] = rowCount
+    return rows
+EndFunction
 
-    String[] options = Utility.CreateStringArray(count)
+; Vanilla Papyrus literal allocation. SkyUI receives exactly the populated rows.
+String[] Function RC2AllocateMenu(Int aiCount)
+    String[] result
+    if aiCount == 1
+        result = new String[1]
+    elseif aiCount == 2
+        result = new String[2]
+    elseif aiCount == 3
+        result = new String[3]
+    elseif aiCount == 4
+        result = new String[4]
+    elseif aiCount == 5
+        result = new String[5]
+    elseif aiCount == 6
+        result = new String[6]
+    elseif aiCount == 7
+        result = new String[7]
+    elseif aiCount == 8
+        result = new String[8]
+    elseif aiCount == 9
+        result = new String[9]
+    elseif aiCount == 10
+        result = new String[10]
+    elseif aiCount == 11
+        result = new String[11]
+    elseif aiCount == 12
+        result = new String[12]
+    elseif aiCount == 13
+        result = new String[13]
+    elseif aiCount == 14
+        result = new String[14]
+    elseif aiCount == 15
+        result = new String[15]
+    elseif aiCount == 16
+        result = new String[16]
+    elseif aiCount == 17
+        result = new String[17]
+    elseif aiCount == 18
+        result = new String[18]
+    elseif aiCount == 19
+        result = new String[19]
+    elseif aiCount == 20
+        result = new String[20]
+    elseif aiCount == 21
+        result = new String[21]
+    elseif aiCount == 22
+        result = new String[22]
+    elseif aiCount == 23
+        result = new String[23]
+    elseif aiCount == 24
+        result = new String[24]
+    elseif aiCount == 25
+        result = new String[25]
+    elseif aiCount == 26
+        result = new String[26]
+    elseif aiCount == 27
+        result = new String[27]
+    elseif aiCount == 28
+        result = new String[28]
+    elseif aiCount == 29
+        result = new String[29]
+    elseif aiCount == 30
+        result = new String[30]
+    elseif aiCount == 31
+        result = new String[31]
+    elseif aiCount == 32
+        result = new String[32]
+    elseif aiCount == 33
+        result = new String[33]
+    elseif aiCount == 34
+        result = new String[34]
+    elseif aiCount == 35
+        result = new String[35]
+    elseif aiCount == 36
+        result = new String[36]
+    elseif aiCount == 37
+        result = new String[37]
+    elseif aiCount == 38
+        result = new String[38]
+    elseif aiCount == 39
+        result = new String[39]
+    elseif aiCount == 40
+        result = new String[40]
+    elseif aiCount == 41
+        result = new String[41]
+    elseif aiCount == 42
+        result = new String[42]
+    elseif aiCount == 43
+        result = new String[43]
+    elseif aiCount == 44
+        result = new String[44]
+    elseif aiCount == 45
+        result = new String[45]
+    elseif aiCount == 46
+        result = new String[46]
+    elseif aiCount == 47
+        result = new String[47]
+    elseif aiCount == 48
+        result = new String[48]
+    elseif aiCount == 49
+        result = new String[49]
+    elseif aiCount == 50
+        result = new String[50]
+    elseif aiCount == 51
+        result = new String[51]
+    elseif aiCount == 52
+        result = new String[52]
+    elseif aiCount == 53
+        result = new String[53]
+    elseif aiCount == 54
+        result = new String[54]
+    elseif aiCount == 55
+        result = new String[55]
+    elseif aiCount == 56
+        result = new String[56]
+    elseif aiCount == 57
+        result = new String[57]
+    elseif aiCount == 58
+        result = new String[58]
+    elseif aiCount == 59
+        result = new String[59]
+    elseif aiCount == 60
+        result = new String[60]
+    elseif aiCount == 61
+        result = new String[61]
+    elseif aiCount == 62
+        result = new String[62]
+    elseif aiCount == 63
+        result = new String[63]
+    elseif aiCount == 64
+        result = new String[64]
+    elseif aiCount == 65
+        result = new String[65]
+    elseif aiCount == 66
+        result = new String[66]
+    else
+        result = new String[1]
+    endif
+    return result
+EndFunction
 
-    i = 0
-
-    While i < count
-        options[i] = buffer[i]
+String[] Function BuildFilteredAPIScriptOptions(String asSearch, Int aiCategory)
+    Int[] rows = RC2BuildScriptRows(asSearch, aiCategory)
+    String[] options
+    if rows == None
+        options = new String[1]
+        options[0] = "Script browser unavailable"
+        return options
+    endif
+    Int rowCount = rows[0]
+    if rowCount <= 0 || rowCount > 66
+        options = new String[1]
+        options[0] = "No matching API scripts"
+        return options
+    endif
+    options = RC2AllocateMenu(rowCount)
+    if options == None
+        options = new String[1]
+        options[0] = "Script menu allocation failed"
+        return options
+    endif
+    if rows[1] == -4
+        options[0] = "API catalogue unavailable"
+        return options
+    endif
+    Int browser = APIManager.GetPreparedScriptBrowser()
+    Int namesObject = JMap.getObj(browser, "names", 0)
+    Int i = 0
+    While i < rowCount
+        Int si = rows[i + 1]
+        if si == -2
+            options[i] = "<< Previous page"
+        elseif si == -3
+            options[i] = "Next page >>"
+        elseif si == -4
+            options[i] = "API catalogue unavailable"
+        else
+            options[i] = JArray.getStr(namesObject, si)
+        endif
         i += 1
     EndWhile
-
     return options
+EndFunction
 
+Bool Function RC2NavigateScriptPage(Int aiMenuIndex, Bool abAction)
+    String searchText = BooleanAPIScriptSearch
+    Int category = BooleanAPIScriptCategory
+    if abAction
+        searchText = APIActionScriptSearch
+        category = APIActionScriptCategory
+    endif
+    Int[] rows = RC2BuildScriptRows(searchText, category)
+    if rows == None
+        return False
+    endif
+    if aiMenuIndex < 0 || aiMenuIndex >= rows[0]
+        return False
+    endif
+    Int si = rows[aiMenuIndex + 1]
+    if si != -2 && si != -3
+        return False
+    endif
+    Int delta = 1
+    if si == -2
+        delta = -1
+    endif
+    if abAction
+        RC2ActionPage += delta
+    else
+        RC2InputPage += delta
+    endif
+    ForcePageReset()
+    return True
 EndFunction
 
 Int Function ResolveFilteredAPIScriptIndex(Int aiMenuIndex, String asSearch, Int aiCategory)
-
-    if APIManager == None
+    Int[] rows = RC2BuildScriptRows(asSearch, aiCategory)
+    if rows == None
         return -1
     endif
-
-    if !APIManager.IsReady() || aiMenuIndex < 0 || aiMenuIndex >= 64
+    if aiMenuIndex < 0 || aiMenuIndex >= rows[0]
         return -1
     endif
-
-    Int scriptCount = APIManager.GetScriptCount()
-    Int i = 0
-    Int outputIndex = 0
-    Int scriptObject
-    String browserScriptName
-
-    While i < scriptCount && outputIndex < 64
-
-        scriptObject = APIManager.GetScriptByIndex(i)
-
-        if scriptObject > 0
-            browserScriptName = APIManager.GetScriptName(scriptObject)
-
-            if MatchesAPIScriptCategory(browserScriptName, asSearch, aiCategory)
-
-                if outputIndex == aiMenuIndex
-                    return i
-                endif
-
-                outputIndex += 1
-
-            endif
-        endif
-
-        i += 1
-
-    EndWhile
-
-    return -1
-
+    Int si = rows[aiMenuIndex + 1]
+    if si < 0 || APIManager == None
+        return -1
+    endif
+    Int scriptObject = APIManager.GetScriptByIndex(si)
+    if scriptObject <= 0
+        return -1
+    endif
+    Int browser = APIManager.GetPreparedScriptBrowser()
+    if browser <= 0
+        return -1
+    endif
+    if APIManager.GetScriptName(scriptObject) != JArray.getStr(JMap.getObj(browser, "names", 0), si)
+        return -1
+    endif
+    return si
 EndFunction
 
 String[] Function GetAPIScriptMenuOptions()
@@ -1471,10 +1840,17 @@ EndFunction
 Bool Function MatchesBooleanRuleSearch( \
     String asNamespace, \
     Int aiActionID, \
-    String asMessage \
+    String asMessage, \
+    String asRuleName = "" \
 )
 
     String actionText
+
+    if asRuleName != "" && BooleanRuleSearch != ""
+        if StringUtil.Find(asRuleName, BooleanRuleSearch) >= 0
+            return True
+        endif
+    endif
 
     if BooleanRuleSearch == ""
 
@@ -1794,6 +2170,11 @@ Function SaveNewAPIAdapter()
         return
     endif
     apiScriptName = APIManager.GetScriptName(BooleanAPISelectedScriptObject)
+    String eligibilityError = APIManager.GetRuntimeAPIEligibilityError(apiScriptName, BooleanAPISelectedFunctionObject)
+    if eligibilityError != ""
+        Debug.Notification("[PSF] " + eligibilityError)
+        return
+    endif
 
     Bool functionIsGlobal = APIManager.IsFunctionGlobal(BooleanAPISelectedFunctionObject)
 
@@ -1877,7 +2258,7 @@ Function SaveNewAPIAdapter()
         endif
         updated = APIConfigurationManager.UpdateAdapterWithPriority( \
             EditingAPIAdapterID, NewAPIAdapterName, apiScriptName, functionName, \
-            returnType, targetMode, targetFormID, arguments, NewAPIAdapterInterval as Float, 0, targetPlugin, NewAPIAdapterPriority \
+            returnType, targetMode, targetFormID, arguments, NewAPIAdapterInterval as Float, 0, targetPlugin, NewAPIAdapterPriority, NewAPIAdapterTriggerMode, NewAPIAdapterTriggerKey, NewAPIAdapterTriggerEdge \
         )
         JValue.release(arguments)
         if updated
@@ -1893,7 +2274,7 @@ Function SaveNewAPIAdapter()
     endif
     newID = APIConfigurationManager.CreateAdapterWithPriority( \
         NewAPIAdapterName, apiScriptName, functionName, returnType, \
-        targetMode, targetFormID, arguments, NewAPIAdapterInterval as Float, 0, targetPlugin, NewAPIAdapterPriority \
+        targetMode, targetFormID, arguments, NewAPIAdapterInterval as Float, 0, targetPlugin, NewAPIAdapterPriority, NewAPIAdapterTriggerMode, NewAPIAdapterTriggerKey, NewAPIAdapterTriggerEdge \
     )
     JValue.release(arguments)
     if newID > 0
@@ -1926,6 +2307,9 @@ Function ClearAPIAdapterEditor()
     NewAPIAdapterName = ""
     NewAPIAdapterInterval = "0.5"
     NewAPIAdapterPriority = 1
+    NewAPIAdapterTriggerMode = 0
+    NewAPIAdapterTriggerKey = -1
+    NewAPIAdapterTriggerEdge = 0
     NewAPIAdapterTargetType = 0
     NewAPIAdapterTargetReference = None
     BooleanAPISelectedScriptIndex = -1
@@ -1933,6 +2317,7 @@ Function ClearAPIAdapterEditor()
     BooleanAPISelectedFunctionIndex = -1
     BooleanAPISelectedFunctionObject = 0
     BooleanAPIScriptSearch = ""
+    RC2ResetScriptPage(False)
     BooleanAPIFunctionSearch = ""
     ResetAPIAdapterArguments()
 EndFunction
@@ -2118,6 +2503,9 @@ Function LoadSelectedAPIAdapter()
     APIArgumentCount = count
     ; Restore the selected entry's saved priority after all editor resets.
     NewAPIAdapterPriority = APIConfigurationManager.GetAdapterPollingPriority(entry)
+    NewAPIAdapterTriggerMode = APIConfigurationManager.GetAdapterTriggerMode(entry)
+    NewAPIAdapterTriggerKey = APIConfigurationManager.GetAdapterTriggerKey(entry)
+    NewAPIAdapterTriggerEdge = APIConfigurationManager.GetAdapterTriggerEdge(entry)
     JValue.release(entry)
 
     Debug.Trace("[PSF API INPUT EDIT] Loaded ID=" + EditingAPIAdapterID + " Priority=" + GetAPIPollingPriorityText(NewAPIAdapterPriority))
@@ -2176,6 +2564,16 @@ Function ToggleSavedAPIAdapter()
         enabled = 0
     endif
 
+    if enabled == 1
+        if APIManager == None || !APIManager.IsRuntimeAPIApproved(JMap.getStr(adapter, "script"), JMap.getStr(adapter, "function"))
+            ShowMessage("This API input is not technically supported by the current runtime.", False)
+            return
+        endif
+        if !ShowMessage("Enable this API input for repeated execution? Only enable functions you trust to be polled safely.", True)
+            return
+        endif
+    endif
+
     Bool changed = APIConfigurationManager.SetAdapterEnabled(SelectedSavedAPIAdapterID, enabled)
 
     if changed
@@ -2220,7 +2618,11 @@ Function SetAllSavedAPIAdaptersEnabled(Int aiEnabled)
         operation = "Disable"
     endif
 
-    if !ShowMessage(operation + " all " + savedCount + " saved API Inputs?", True)
+    String confirmation = operation + " all " + savedCount + " saved API Inputs?"
+    if aiEnabled == 1
+        confirmation += " Enabled functions execute repeatedly. Only enable inputs you trust to be polled safely."
+    endif
+    if !ShowMessage(confirmation, True)
         return
     endif
 
@@ -2343,12 +2745,10 @@ Function DrawAPIAdapterConfigurationPage()
     OptionBooleanAPIScript = -1
     OptionBooleanAPIFavourite = -1
 
-    if APIInputSearchScope >= 0
-        OptionBooleanAPIScriptCategory = AddMenuOption("Script Category", GetAPIScriptCategoryText(BooleanAPIScriptCategory))
-        OptionBooleanAPIScriptSearch = AddInputOption("Search Scripts", FormatMCMSearch(BooleanAPIScriptSearch))
-        OptionBooleanAPIScript = AddMenuOption("API Script", GetSelectedAPIScriptText())
-        OptionBooleanAPIFavourite = AddTextOption("Favourite", GetAPIFavouriteToggleText(BooleanAPISelectedScriptObject))
-    endif
+    OptionBooleanAPIScriptCategory = AddMenuOption("Script Category", GetAPIScriptCategoryText(BooleanAPIScriptCategory))
+    OptionBooleanAPIScriptSearch = AddInputOption("Search Scripts", FormatMCMSearch(BooleanAPIScriptSearch))
+    OptionBooleanAPIScript = AddMenuOption("API Script", GetSelectedAPIScriptText())
+    OptionBooleanAPIFavourite = AddTextOption("Favourite", GetAPIFavouriteToggleText(BooleanAPISelectedScriptObject))
     OptionBooleanAPIFunctionSearch = AddInputOption( \
         "Search Functions", \
         FormatMCMSearch(BooleanAPIFunctionSearch) \
@@ -2473,8 +2873,28 @@ endif
 
     
 
-    OptionAPIAdapterInterval = AddInputOption("Update Interval (sec)", NewAPIAdapterInterval)
-    OptionAPIAdapterPriority = AddMenuOption("Polling Priority", GetAPIPollingPriorityText(NewAPIAdapterPriority))
+    ; ARGUS API INPUT TRIGGER CONTROLS
+
+    OptionAPIAdapterTriggerMode = -1
+    OptionAPIAdapterTriggerKey = -1
+    OptionAPIAdapterTriggerEdge = -1
+    OptionAPIAdapterInterval = -1
+    OptionAPIAdapterPriority = -1
+
+    OptionAPIAdapterTriggerMode = AddMenuOption("Trigger Mode", GetAPITriggerModeText(NewAPIAdapterTriggerMode))
+
+    if NewAPIAdapterTriggerMode == 1
+
+        OptionAPIAdapterTriggerKey = AddKeyMapOption("Assigned Hotkey", NewAPIAdapterTriggerKey)
+        OptionAPIAdapterTriggerEdge = AddMenuOption("Trigger On", GetAPITriggerEdgeText(NewAPIAdapterTriggerEdge))
+
+    else
+
+        OptionAPIAdapterInterval = AddInputOption("Update Interval (sec)", NewAPIAdapterInterval)
+        OptionAPIAdapterPriority = AddMenuOption("Polling Priority", GetAPIPollingPriorityText(NewAPIAdapterPriority))
+
+    endif
+
 
 
     ;--------------------------------------------------------------------------
@@ -2548,6 +2968,10 @@ Function DrawBooleanRulesPage()
     Int i
     Int ruleID
     Int visibleRuleCount
+    Int matchedRuleCount
+    Int displayLimit
+    Int firstMatch
+    Int lastMatch
 
     String ruleNamespace
     Bool requiredValue
@@ -2559,6 +2983,7 @@ Function DrawBooleanRulesPage()
     Bool showRule
 
     SetCursorFillMode(TOP_TO_BOTTOM)
+    SetCursorPosition(0)
 
 
     ;==========================================================================
@@ -2585,8 +3010,8 @@ Function DrawBooleanRulesPage()
     endif
 
     OptionBooleanRequired = AddToggleOption( \
-        "Required Value", \
-        NewBooleanRequired \
+        "Inverted Value", \
+        !NewBooleanRequired \
     )
 
     OptionBooleanActionType = AddMenuOption("Action Type", RuleActionTypeText(NewBooleanActionType))
@@ -2607,6 +3032,9 @@ Function DrawBooleanRulesPage()
         "{1} sec" \
     )
 
+    OptionNewBooleanDebugNotification = AddToggleOption("Debug Notification", NewBooleanDebugNotification)
+    OptionNewBooleanHUDNotification = AddToggleOption("HUD Notification", NewBooleanHUDNotification)
+    OptionNewBooleanRuleName = AddInputOption("Rule Name", NewBooleanRuleName)
     OptionBooleanAdapterMessage = AddInputOption( \
         "Notification Text", \
         NewBooleanAdapterMessage \
@@ -2622,55 +3050,22 @@ Function DrawBooleanRulesPage()
     ; IMPORT RULE LIBRARY
     ;==========================================================================
 
-    AddHeaderOption("Import Rule")
-
-    if RuleImporter == None
-
-        AddTextOption( \
-            "Rule Importer", \
-            "MISSING" \
-        )
-
-    else
-
-        BuildImportRuleList()
-
-        Int importRuleCount = RuleImporter.GetAvailableRuleCount()
-
-        if importRuleCount <= 0
-
-            AddTextOption( \
-                "Available Rules", \
-                "No saved rules available" \
-            )
-
-        else
-
-            OptionImportRuleSelection = AddMenuOption( \
-                "Rule to Import", \
-                GetSelectedImportRuleText() \
-            )
-
-            OptionImportSelectedRule = AddTextOption( \
-                "Import Selected Rule", \
-                ">> IMPORT <<" \
-            )
-
-        endif
-
-    endif
-
+    DrawStandaloneImport(False)
 
     ;==========================================================================
     ; REGISTERED BOOLEAN RULES
     ;==========================================================================
 
+    SetCursorPosition(1)
     AddHeaderOption("Registered Boolean Rules")
 
     OptionBooleanRuleSearch = AddInputOption( \
         "Search Rules", \
         BooleanRuleSearch \
     )
+
+    OptionBooleanListPrevious = -1
+    OptionBooleanListNext = -1
 
     if MCMData == None
 
@@ -2681,6 +3076,71 @@ Function DrawBooleanRulesPage()
     endif
 
     ruleCount = MCMData.GetBooleanInstructionCount()
+
+    ; Keep the existing absolute rule indices and clear stale option IDs.
+    i = 0
+    while i < BooleanRequiredOptions.Length
+        BooleanRequiredOptions[i] = -1
+        BooleanEnabledOptions[i] = -1
+        BooleanExecutionModeOptions[i] = -1
+        BooleanExecutionIntervalOptions[i] = -1
+        EnsureRuleNameOptionArrays()
+        if BooleanDebugNotificationOptions.Length != 64
+            BooleanDebugNotificationOptions = new Int[64]
+        endif
+        if BooleanHUDNotificationOptions.Length != 64
+            BooleanHUDNotificationOptions = new Int[64]
+        endif
+
+        BooleanDebugNotificationOptions[i] = -1
+        BooleanHUDNotificationOptions[i] = -1
+        BooleanMessageOptions[i] = -1
+        BooleanRuleNameOptions[i] = -1
+        BooleanDeleteOptions[i] = -1
+        i += 1
+    endwhile
+
+    displayLimit = ruleCount
+    if displayLimit > BooleanRequiredOptions.Length
+        displayLimit = BooleanRequiredOptions.Length
+        AddTextOption("Display limit", "First 64 rules only")
+    endif
+
+    matchedRuleCount = displayLimit
+    if BooleanRuleSearch != ""
+        matchedRuleCount = 0
+        i = 0
+        while i < displayLimit
+            if MatchesBooleanRuleSearch(MCMData.GetBooleanInstructionNamespace(i), MCMData.GetBooleanInstructionActionID(i), MCMData.GetBooleanInstructionMessage(i), MCMData.GetBooleanInstructionRuleName(i))
+                matchedRuleCount += 1
+            endif
+            i += 1
+        endwhile
+    endif
+
+    BooleanListPageCount = matchedRuleCount
+    if BooleanListPageCount < 1
+        BooleanListPageCount = 1
+    endif
+    if BooleanListPage < 0
+        BooleanListPage = 0
+    elseif BooleanListPage >= BooleanListPageCount
+        BooleanListPage = BooleanListPageCount - 1
+    endif
+    firstMatch = BooleanListPage
+    lastMatch = firstMatch + 1
+
+    AddTextOption("Rule Page", (BooleanListPage + 1) as String + " / " + BooleanListPageCount as String)
+    if BooleanListPage > 0
+        OptionBooleanListPrevious = AddTextOption("Previous Page", "<<")
+    else
+        AddTextOption("Previous Page", "<<", OPTION_FLAG_DISABLED)
+    endif
+    if BooleanListPage + 1 < BooleanListPageCount
+        OptionBooleanListNext = AddTextOption("Next Page", ">>")
+    else
+        AddTextOption("Next Page", ">>", OPTION_FLAG_DISABLED)
+    endif
 
     AddTextOption( \
         "Registered Boolean Rules", \
@@ -2699,7 +3159,7 @@ Function DrawBooleanRulesPage()
         i = 0
         visibleRuleCount = 0
 
-        while i < ruleCount
+        while i < displayLimit && visibleRuleCount < lastMatch
 
             ruleID = MCMData.GetBooleanInstructionRuleID(i)
 
@@ -2727,14 +3187,20 @@ Function DrawBooleanRulesPage()
             showRule = MatchesBooleanRuleSearch( \
                 ruleNamespace, \
                 actionID, \
-                ruleMessage \
+                ruleMessage, \
+                MCMData.GetBooleanInstructionRuleName(i) \
             )
 
             if showRule
 
                 visibleRuleCount += 1
 
-                AddHeaderOption(GetPackageRuleDisplayName(ruleMessage, ruleID, ruleNamespace))
+            endif
+            if showRule && visibleRuleCount > firstMatch
+
+                AddHeaderOption(GetPackageRuleDisplayName(MCMData.GetBooleanInstructionRuleName(i), ruleID, ruleNamespace))
+
+                BooleanRuleNameOptions[i] = AddInputOption("Rule Name", MCMData.GetBooleanInstructionRuleName(i))
 
                 AddTextOption( \
                     "Rule ID", \
@@ -2742,8 +3208,8 @@ Function DrawBooleanRulesPage()
                 )
 
                 BooleanRequiredOptions[i] = AddToggleOption( \
-                    "Required Value", \
-                    requiredValue \
+                    "Inverted Value", \
+                    !requiredValue \
                 )
 
                 BooleanEnabledOptions[i] = AddToggleOption( \
@@ -2785,6 +3251,10 @@ Function DrawBooleanRulesPage()
                     ">> DELETE <<" \
                 )
 
+        BooleanDebugNotificationOptions[i] = AddToggleOption("Debug Notification", MCMData.GetBooleanInstructionDebugNotification(i))
+
+        BooleanHUDNotificationOptions[i] = AddToggleOption("HUD Notification", MCMData.GetBooleanInstructionHUDNotification(i))
+
                 BooleanMessageOptions[i] = AddInputOption( \
                     "Notification Text", \
                     ruleMessage \
@@ -2804,7 +3274,7 @@ Function DrawBooleanRulesPage()
 
             AddTextOption( \
                 "Search Results", \
-                visibleRuleCount as String \
+                matchedRuleCount as String \
             )
 
         endif
@@ -2958,6 +3428,9 @@ EndFunction
 Function DrawNumericRulesPage()
 
     Int numericCount
+    Int displayLimit
+    Int firstRule
+    Int lastRule
     Int i
     Int numericRuleID
     String numericNamespace
@@ -2970,6 +3443,7 @@ Function DrawNumericRulesPage()
     Float numericExecutionInterval
 
     SetCursorFillMode(TOP_TO_BOTTOM)
+    SetCursorPosition(0)
 
     AddHeaderOption("Create Numeric Rule")
 
@@ -2995,11 +3469,20 @@ Function DrawNumericRulesPage()
         GetOperatorText(NewNumericOperator) \
     )
 
-    OptionNumericThreshold = AddSliderOption( \
-        "Threshold", \
-        NewNumericThreshold, \
-        "{1}" \
-    )
+    if NewNumericOperator >= 6
+        OptionNumericThreshold = AddSliderOption( \
+            "Threshold", \
+            NewNumericThreshold, \
+            "{1}", \
+            OPTION_FLAG_DISABLED \
+        )
+    else
+        OptionNumericThreshold = AddSliderOption( \
+            "Threshold", \
+            NewNumericThreshold, \
+            "{1}" \
+        )
+    endif
 
     OptionNumericActionType = AddMenuOption("Action Type", RuleActionTypeText(NewNumericActionType))
     if NewNumericActionType == 1
@@ -3008,17 +3491,37 @@ Function DrawNumericRulesPage()
         OptionNumericAction = AddMenuOption("Action", GetActionText(NewNumericActionID))
     endif
 
-    OptionNumericExecutionMode = AddMenuOption( \
-        "Execution Mode", \
-        GetExecutionModeText(NewNumericExecutionMode) \
-    )
+    if NewNumericOperator >= 6
+        OptionNumericExecutionMode = AddMenuOption( \
+            "Execution Mode", \
+            GetExecutionModeText(NewNumericExecutionMode), \
+            OPTION_FLAG_DISABLED \
+        )
+    else
+        OptionNumericExecutionMode = AddMenuOption( \
+            "Execution Mode", \
+            GetExecutionModeText(NewNumericExecutionMode) \
+        )
+    endif
 
-    OptionNumericExecutionInterval = AddSliderOption( \
-        "Execution Interval", \
-        NewNumericExecutionInterval, \
-        "{1} sec" \
-    )
+    if NewNumericOperator >= 6
+        OptionNumericExecutionInterval = AddSliderOption( \
+            "Execution Interval", \
+            NewNumericExecutionInterval, \
+            "{1} sec", \
+            OPTION_FLAG_DISABLED \
+        )
+    else
+        OptionNumericExecutionInterval = AddSliderOption( \
+            "Execution Interval", \
+            NewNumericExecutionInterval, \
+            "{1} sec" \
+        )
+    endif
 
+    OptionNewNumericDebugNotification = AddToggleOption("Debug Notification", NewNumericDebugNotification)
+    OptionNewNumericHUDNotification = AddToggleOption("HUD Notification", NewNumericHUDNotification)
+    OptionNewNumericRuleName = AddInputOption("Rule Name", NewNumericRuleName)
     OptionNumericMessage = AddInputOption( \
         "Notification Text", \
         NewNumericMessage \
@@ -3029,6 +3532,9 @@ Function DrawNumericRulesPage()
         ">> CREATE <<" \
     )
 
+    DrawStandaloneImport(True)
+
+    SetCursorPosition(1)
     AddHeaderOption("Registered Numeric Rules")
 
     if MCMData == None
@@ -3040,6 +3546,72 @@ Function DrawNumericRulesPage()
     endif
 
     numericCount = MCMData.GetNumericInstructionCount()
+
+    OptionNumericListPrevious = -1
+    OptionNumericListNext = -1
+
+    i = 0
+    While i < NumericDeleteOptions.Length
+        NumericOperatorOptions[i] = -1
+        NumericThresholdOptions[i] = -1
+        NumericEnabledOptions[i] = -1
+        NumericExecutionModeOptions[i] = -1
+        NumericExecutionIntervalOptions[i] = -1
+        EnsureRuleNameOptionArrays()
+        if NumericDebugNotificationOptions.Length != 64
+            NumericDebugNotificationOptions = new Int[64]
+        endif
+        if NumericHUDNotificationOptions.Length != 64
+            NumericHUDNotificationOptions = new Int[64]
+        endif
+
+        NumericDebugNotificationOptions[i] = -1
+        NumericHUDNotificationOptions[i] = -1
+        NumericMessageOptions[i] = -1
+        NumericRuleNameOptions[i] = -1
+        NumericDeleteOptions[i] = -1
+        i += 1
+    EndWhile
+
+    displayLimit = numericCount
+
+    if displayLimit > NumericDeleteOptions.Length
+        displayLimit = NumericDeleteOptions.Length
+        AddTextOption("Display limit", "Option array limit reached")
+    endif
+
+    NumericListPageCount = displayLimit
+
+    if NumericListPageCount < 1
+        NumericListPageCount = 1
+    endif
+
+    if NumericListPage < 0
+        NumericListPage = 0
+    elseif NumericListPage >= NumericListPageCount
+        NumericListPage = NumericListPageCount - 1
+    endif
+
+    firstRule = NumericListPage
+    lastRule = firstRule + 1
+
+    if lastRule > displayLimit
+        lastRule = displayLimit
+    endif
+
+    AddTextOption("Rule Page", (NumericListPage + 1) as String + " / " + NumericListPageCount as String)
+
+    if NumericListPage > 0
+        OptionNumericListPrevious = AddTextOption("Previous Page", "<<")
+    else
+        AddTextOption("Previous Page", "<<", OPTION_FLAG_DISABLED)
+    endif
+
+    if NumericListPage + 1 < NumericListPageCount
+        OptionNumericListNext = AddTextOption("Next Page", ">>")
+    else
+        AddTextOption("Next Page", ">>", OPTION_FLAG_DISABLED)
+    endif
 
     AddTextOption( \
         "Registered Numeric Rules", \
@@ -3057,9 +3629,8 @@ Function DrawNumericRulesPage()
 
     endif
 
-    i = 0
-
-    While i < numericCount
+    i = firstRule
+    While i < lastRule
 
         numericRuleID = \
             MCMData.GetNumericInstructionRuleID(i)
@@ -3088,7 +3659,9 @@ Function DrawNumericRulesPage()
         numericExecutionInterval = \
             MCMData.GetNumericInstructionExecutionInterval(i)
 
-        AddHeaderOption(GetPackageRuleDisplayName(numericMessage, numericRuleID, numericNamespace))
+        AddHeaderOption(GetPackageRuleDisplayName(MCMData.GetNumericInstructionRuleName(i), numericRuleID, numericNamespace))
+
+        NumericRuleNameOptions[i] = AddInputOption("Rule Name", MCMData.GetNumericInstructionRuleName(i))
 
         AddTextOption( \
             "Rule ID", \
@@ -3105,27 +3678,53 @@ Function DrawNumericRulesPage()
             GetOperatorText(numericOperator) \
         )
 
-        NumericThresholdOptions[i] = AddSliderOption( \
-            "Threshold", \
-            numericThreshold, \
-            "{1}" \
-        )
+        if numericOperator >= 6
+            NumericThresholdOptions[i] = AddSliderOption( \
+                "Threshold", \
+                numericThreshold, \
+                "{1}", \
+                OPTION_FLAG_DISABLED \
+            )
+        else
+            NumericThresholdOptions[i] = AddSliderOption( \
+                "Threshold", \
+                numericThreshold, \
+                "{1}" \
+            )
+        endif
 
         NumericEnabledOptions[i] = AddToggleOption( \
             "Enabled", \
             numericEnabled \
         )
 
-        NumericExecutionModeOptions[i] = AddMenuOption( \
-            "Execution Mode", \
-            GetExecutionModeText(numericExecutionMode) \
-        )
+        if numericOperator >= 6
+            NumericExecutionModeOptions[i] = AddMenuOption( \
+                "Execution Mode", \
+                GetExecutionModeText(numericExecutionMode), \
+                OPTION_FLAG_DISABLED \
+            )
+        else
+            NumericExecutionModeOptions[i] = AddMenuOption( \
+                "Execution Mode", \
+                GetExecutionModeText(numericExecutionMode) \
+            )
+        endif
 
-        NumericExecutionIntervalOptions[i] = AddSliderOption( \
-            "Execution Interval", \
-            numericExecutionInterval, \
-            "{1} sec" \
-        )
+        if numericOperator >= 6
+            NumericExecutionIntervalOptions[i] = AddSliderOption( \
+                "Execution Interval", \
+                numericExecutionInterval, \
+                "{1} sec", \
+                OPTION_FLAG_DISABLED \
+            )
+        else
+            NumericExecutionIntervalOptions[i] = AddSliderOption( \
+                "Execution Interval", \
+                numericExecutionInterval, \
+                "{1} sec" \
+            )
+        endif
 
         AddTextOption( \
             "Current Value", \
@@ -3140,6 +3739,10 @@ Function DrawNumericRulesPage()
                 numericThreshold \
             ) \
         )
+        NumericDebugNotificationOptions[i] = AddToggleOption("Debug Notification", MCMData.GetNumericInstructionDebugNotification(i))
+
+        NumericHUDNotificationOptions[i] = AddToggleOption("HUD Notification", MCMData.GetNumericInstructionHUDNotification(i))
+
 NumericMessageOptions[i] = AddInputOption( \
     "Notification Text", \
     numericMessage \
@@ -3218,6 +3821,10 @@ String Function GetNumericConditionText( \
     Int aiOperator, \
     Float afThreshold \
 )
+
+    if aiOperator >= 6 && aiOperator <= 8
+        return asNamespace + " " + GetOperatorText(aiOperator)
+    endif
 
     return asNamespace + \
         " " + \
@@ -3594,48 +4201,64 @@ EndFunction
 ; ACTION MENU OPTIONS
 ;==============================================================================
 
-String[] Function GetActionMenuOptions()
+Bool Function IsLegacyActionVisible(Int aiActionID)
 
-    Int actionCount
-    String[] actionOptions
-    Int i
-    Int actionID
+    String actionName = GetActionText(aiActionID)
+
+    if actionName == "Play Sound"
+        return False
+    elseif actionName == "Apply Spell"
+        return False
+    elseif actionName == "Remove Spell"
+        return False
+    elseif actionName == "Set Actor Value"
+        return False
+    elseif actionName == "Modify Actor Value"
+        return False
+    endif
+
+    return True
+
+EndFunction
+
+Int Function GetVisibleLegacyActionCount()
 
     if ActionManager == None
+        return 0
+    endif
 
+    Int total = ActionManager.GetActionCount()
+    Int count = 0
+    Int i = 0
+
+    while i < total && count < 64
+        if IsLegacyActionVisible(ActionManager.GetActionIDByIndex(i))
+            count += 1
+        endif
+        i += 1
+    endwhile
+
+    return count
+
+EndFunction
+
+String[] Function GetActionMenuOptions()
+
+    Int count = GetVisibleLegacyActionCount()
+
+    if count <= 0
         String[] emptyActions = new String[1]
         emptyActions[0] = "No actions available"
         return emptyActions
-
     endif
 
-    actionCount = ActionManager.GetActionCount()
+    String[] actionOptions = Utility.CreateStringArray(count)
+    Int i = 0
 
-    if actionCount <= 0
-
-        String[] noActions = new String[1]
-        noActions[0] = "No actions available"
-        return noActions
-
-    endif
-
-    actionOptions = new String[64]
-
-    i = 0
-
-    While i < actionCount
-
-        actionID = ActionManager.GetActionIDByIndex(i)
-
-        actionOptions[i] = GetActionText(actionID)
-
+    while i < count
+        actionOptions[i] = GetActionText(GetActionIDFromMenuIndex(i))
         i += 1
-
-        if i >= 64
-            return actionOptions
-        endif
-
-    EndWhile
+    endwhile
 
     return actionOptions
 
@@ -3684,41 +4307,50 @@ EndFunction
 
 Int Function GetSafeActionMenuIndex(Int aiActionID)
 
-    Int index = GetActionIndexByID(aiActionID)
+    Int count = GetVisibleLegacyActionCount()
+    Int i = 0
 
-    if index < 0
-        return 0
-    endif
+    while i < count
+        if GetActionIDFromMenuIndex(i) == aiActionID
+            return i
+        endif
+        i += 1
+    endwhile
 
-    return index
+    return 0
 
 EndFunction
 
 Int Function GetActionIDFromMenuIndex(Int aiIndex)
 
-    Int actionCount
-
-    if ActionManager == None
-
+    if ActionManager == None || aiIndex < 0
         return -1
-
     endif
 
-    actionCount = ActionManager.GetActionCount()
+    Int total = ActionManager.GetActionCount()
+    Int visibleIndex = 0
+    Int i = 0
+    Int actionID
 
-    if aiIndex < 0
+    while i < total && visibleIndex < 64
 
-        return -1
+        actionID = ActionManager.GetActionIDByIndex(i)
 
-    endif
+        if IsLegacyActionVisible(actionID)
 
-    if aiIndex >= actionCount
+            if visibleIndex == aiIndex
+                return actionID
+            endif
 
-        return -1
+            visibleIndex += 1
 
-    endif
+        endif
 
-    return ActionManager.GetActionIDByIndex(aiIndex)
+        i += 1
+
+    endwhile
+
+    return -1
 
 EndFunction
 
@@ -3753,6 +4385,12 @@ String Function GetOperatorText(Int aiOperator)
 
         return "!="
 
+    elseif aiOperator == 6
+        return "Value increased"
+    elseif aiOperator == 7
+        return "Value decreased"
+    elseif aiOperator == 8
+        return "Value changed"
     endif
 
     return "?"
@@ -4037,42 +4675,19 @@ Function DrawDiagnosticsPage()
 
     endif
 
-    if RuleImporter != None
-
-        AddHeaderOption("Rule Importer")
-
-        AddTextOption( \
-            "Importer", \
-            "READY" \
-        )
-
-        AddTextOption( \
-            "Available Definitions", \
-            RuleImporter.GetAvailableRuleCount() as String \
-        )
-
-        if RuleImporter.GetAvailableRuleCount() > 0
-
-            AddTextOption( \
-                "Selected Definition", \
-                GetSelectedImportRuleText() \
-            )
-
-        endif
-
+    AddHeaderOption("Rule Importer")
+    if MCMData != None && MCMData.RCGetStandalonePackageManager() != None
+        AddTextOption("JSON Importer", "READY")
     else
-
-        AddHeaderOption("Rule Importer")
-
-        AddTextOption( \
-            "Importer", \
-            "MISSING" \
-        )
-
+        AddTextOption("JSON Importer", "Open Package Manager once")
     endif
 
 EndFunction
 Int Function GetBooleanDeleteOptionIndex(Int Option)
+
+    if CurrentPage != "Boolean Rules"
+        return -1
+    endif
 
     Int i = 0
 
@@ -4267,6 +4882,76 @@ EndFunction
 
 Event OnOptionSelect(Int Option)
 
+    if CurrentPage == "Boolean Rules"
+
+        if OptionNewBooleanDebugNotification >= 0 && Option == OptionNewBooleanDebugNotification
+            NewBooleanDebugNotification = !NewBooleanDebugNotification
+            SetToggleOptionValue(Option, NewBooleanDebugNotification)
+            return
+        endif
+
+        if OptionNewBooleanHUDNotification >= 0 && Option == OptionNewBooleanHUDNotification
+            NewBooleanHUDNotification = !NewBooleanHUDNotification
+            SetToggleOptionValue(Option, NewBooleanHUDNotification)
+            return
+        endif
+
+    elseif CurrentPage == "Numeric Rules"
+
+        if OptionNewNumericDebugNotification >= 0 && Option == OptionNewNumericDebugNotification
+            NewNumericDebugNotification = !NewNumericDebugNotification
+            SetToggleOptionValue(Option, NewNumericDebugNotification)
+            return
+        endif
+
+        if OptionNewNumericHUDNotification >= 0 && Option == OptionNewNumericHUDNotification
+            NewNumericHUDNotification = !NewNumericHUDNotification
+            SetToggleOptionValue(Option, NewNumericHUDNotification)
+            return
+        endif
+
+    endif
+
+
+    if CurrentPage == "Key Input Configuration"
+        HandleKeyInputSelect(Option)
+        return
+    endif
+
+
+
+    if CurrentPage == "Numeric Rules"
+        if OptionNumericListPrevious >= 0 && Option == OptionNumericListPrevious
+            if NumericListPage > 0
+                NumericListPage -= 1
+            endif
+            ForcePageReset()
+            return
+        elseif OptionNumericListNext >= 0 && Option == OptionNumericListNext
+            if NumericListPage + 1 < NumericListPageCount
+                NumericListPage += 1
+            endif
+            ForcePageReset()
+            return
+        endif
+    endif
+
+    if CurrentPage == "Boolean Rules"
+        if OptionBooleanListPrevious >= 0 && Option == OptionBooleanListPrevious
+            if BooleanListPage > 0
+                BooleanListPage -= 1
+            endif
+            ForcePageReset()
+            return
+        elseif OptionBooleanListNext >= 0 && Option == OptionBooleanListNext
+            if BooleanListPage + 1 < BooleanListPageCount
+                BooleanListPage += 1
+            endif
+            ForcePageReset()
+            return
+        endif
+    endif
+
     if CurrentPage == "API Input Configuration"
         if Option == OptionBooleanAPIFavourite
             if APIManager != None && BooleanAPISelectedScriptObject > 0
@@ -4376,6 +5061,9 @@ Event OnOptionSelect(Int Option)
         return
     endif
     if Option == OptionAPIInputTest && OptionAPIInputTest >= 0
+        if !ShowMessage("Test this API function once? Functions can change game state even when returning a value. Only test functions you trust.", True)
+            return
+        endif
         RunAPIInputTestInMenu()
         ForcePageReset()
         return
@@ -4408,9 +5096,9 @@ Event OnOptionSelect(Int Option)
     ; Import selected rule
     ;----------------------------------------------------------------------
 
-    if Option == OptionImportSelectedRule
+    if OptionImportSelectedRule >= 0 && Option == OptionImportSelectedRule && (CurrentPage == "Boolean Rules" || CurrentPage == "Numeric Rules")
 
-        ImportSelectedRuleFromLibrary()
+        ImportStandaloneFile(CurrentPage == "Numeric Rules")
 
         return
 
@@ -4569,12 +5257,15 @@ EndEvent
 ;==============================================================================
 
 Function CreateBooleanAdapterRuleFromMCM()
+    PSFLogging.SetCategoryEnabled(8, True)
+    PSFLogging.WriteLog(8, "[CREATE DIAG] Entered CreateBooleanAdapterRuleFromMCM")
 
     Int result
     Int ruleID
     Int newBooleanIndex
 
     if MCMData == None
+        PSFLogging.WriteLog(8, "[CREATE DIAG] MCMData missing")
 
         Debug.Trace( \
             "[PSF] ERROR: Cannot create PSF Boolean rule. MCM Data missing." \
@@ -4585,6 +5276,7 @@ Function CreateBooleanAdapterRuleFromMCM()
     endif
 
     if RuleEditor == None
+        PSFLogging.WriteLog(8, "[CREATE DIAG] RuleEditor missing")
 
         Debug.Trace( \
             "[PSF] ERROR: Cannot create PSF Boolean rule. Rule Editor missing." \
@@ -4594,15 +5286,18 @@ Function CreateBooleanAdapterRuleFromMCM()
 
     endif
 
+    PSFLogging.WriteLog(8, "[CREATE DIAG] Resolving input")
     if NewBooleanInputType == 1
         NewBooleanNamespace = ResolveRuleInputNamespace(NewBooleanAPIInputID, False)
     else
         NewBooleanNamespace = GetNamespaceByStateID(NewBooleanStateID)
         if IsUnsupportedMovementRuleState(NewBooleanNamespace)
+            PSFLogging.WriteLog(8, "[CREATE DIAG] Unsupported movement state")
             Debug.Notification("[PSF] State unsupported. Select another input.")
             return
         endif
     endif
+    PSFLogging.WriteLog(8, "[CREATE DIAG] Namespace resolved=" + NewBooleanNamespace + "")
     if NewBooleanNamespace == ""
         Debug.Notification("[PSF] Select a valid input")
         return
@@ -4611,11 +5306,13 @@ Function CreateBooleanAdapterRuleFromMCM()
     if NewBooleanActionType == 1
         selectedActionID = NewBooleanSavedActionID
         if !IsSavedRuleActionEnabled(selectedActionID)
+            PSFLogging.WriteLog(8, "[CREATE DIAG] Saved action rejected")
             Debug.Notification("[PSF] Select an enabled API action")
             return
         endif
     endif
 
+    PSFLogging.WriteLog(8, "[CREATE DIAG] Selected action=" + selectedActionID + "")
     if selectedActionID < 0
 
         Debug.Trace( \
@@ -4632,6 +5329,7 @@ Function CreateBooleanAdapterRuleFromMCM()
         selectedActionID \
     )
 
+    PSFLogging.WriteLog(8, "[CREATE DIAG] Creation result=" + result + "")
     if result >= 0
 
         ruleID = result
@@ -4676,7 +5374,28 @@ Function CreateBooleanAdapterRuleFromMCM()
         newBooleanIndex = \
             FindBooleanRuleIndexByID(ruleID)
 
+        PSFLogging.WriteLog(8, "[CREATE DIAG] Registered index=" + newBooleanIndex + "")
         if newBooleanIndex >= 0
+
+            if NewBooleanRuleName != ""
+                if !MCMData.SetBooleanInstructionRuleName(newBooleanIndex, NewBooleanRuleName)
+                    Debug.Notification("Could not save Rule Name.")
+                endif
+            elseif NewBooleanAdapterMessage != ""
+                if !MCMData.SetBooleanInstructionRuleName(newBooleanIndex, NewBooleanAdapterMessage)
+                    Debug.Notification("Could not save Rule Name.")
+                endif
+            endif
+
+
+            if !MCMData.SetBooleanInstructionDebugNotification(newBooleanIndex, NewBooleanDebugNotification)
+                Debug.Notification("Could not save Debug Notification setting.")
+            endif
+
+            if !MCMData.SetBooleanInstructionHUDNotification(newBooleanIndex, NewBooleanHUDNotification)
+                Debug.Notification("Could not save HUD Notification setting.")
+            endif
+
 
             MCMData.SetBooleanInstructionExecutionMode( \
                 newBooleanIndex, \
@@ -4693,7 +5412,11 @@ Function CreateBooleanAdapterRuleFromMCM()
         NewBooleanExecutionMode = 0
         NewBooleanExecutionInterval = 0.0
         NewBooleanAdapterMessage = ""
+        NewBooleanRuleName = ""
+        NewBooleanDebugNotification = False
+        NewBooleanHUDNotification = False
 
+        PSFLogging.WriteLog(8, "[CREATE DIAG] Creation completed. Refreshing MCM")
         ForcePageReset()
 
     else
@@ -4712,6 +5435,8 @@ EndFunction
 ;==============================================================================
 
 Function CreateBooleanAPIRuleFromMCM()
+    PSFLogging.SetCategoryEnabled(8, True)
+    PSFLogging.WriteLog(8, "[CREATE DIAG] Entered CreateBooleanAPIRuleFromMCM")
 
     Int result
     Int ruleID
@@ -4892,6 +5617,26 @@ Function CreateBooleanAPIRuleFromMCM()
 
         if newBooleanAPIIndex >= 0
 
+            if NewBooleanRuleName != ""
+                if !MCMData.SetBooleanInstructionRuleName(newBooleanAPIIndex, NewBooleanRuleName)
+                    Debug.Notification("Could not save Rule Name.")
+                endif
+            elseif NewBooleanAPIMessage != ""
+                if !MCMData.SetBooleanInstructionRuleName(newBooleanAPIIndex, NewBooleanAPIMessage)
+                    Debug.Notification("Could not save Rule Name.")
+                endif
+            endif
+
+
+            if !MCMData.SetBooleanInstructionDebugNotification(newBooleanAPIIndex, NewBooleanDebugNotification)
+                Debug.Notification("Could not save Debug Notification setting.")
+            endif
+
+            if !MCMData.SetBooleanInstructionHUDNotification(newBooleanAPIIndex, NewBooleanHUDNotification)
+                Debug.Notification("Could not save HUD Notification setting.")
+            endif
+
+
             MCMData.SetBooleanInstructionExecutionMode( \
                 newBooleanAPIIndex, \
                 NewBooleanAPIExecutionMode \
@@ -4907,6 +5652,9 @@ Function CreateBooleanAPIRuleFromMCM()
         NewBooleanAPIExecutionMode = 0
         NewBooleanAPIExecutionInterval = 0.0
         NewBooleanAPIMessage = ""
+        NewBooleanRuleName = ""
+        NewBooleanDebugNotification = False
+        NewBooleanHUDNotification = False
 
         ForcePageReset()
 
@@ -4926,6 +5674,8 @@ EndFunction
 ;==============================================================================
 
 Function CreateNumericRuleFromMCM()
+    PSFLogging.SetCategoryEnabled(8, True)
+    PSFLogging.WriteLog(8, "[CREATE DIAG] Entered CreateNumericRuleFromMCM")
 
     Int result
     Int newNumericIndex
@@ -4982,6 +5732,11 @@ Function CreateNumericRuleFromMCM()
 
     endif
 
+    if NewNumericOperator >= 6
+        NewNumericThreshold = 0.0
+        NewNumericExecutionMode = 0
+        NewNumericExecutionInterval = 0.0
+    endif
     result = RuleEditor.CreateNumericRule( \
         NewNumericNamespace, \
         NewNumericOperator, \
@@ -5032,6 +5787,26 @@ Function CreateNumericRuleFromMCM()
 
         if newNumericIndex >= 0
 
+            if NewNumericRuleName != ""
+                if !MCMData.SetNumericInstructionRuleName(newNumericIndex, NewNumericRuleName)
+                    Debug.Notification("Could not save Rule Name.")
+                endif
+            elseif NewNumericMessage != ""
+                if !MCMData.SetNumericInstructionRuleName(newNumericIndex, NewNumericMessage)
+                    Debug.Notification("Could not save Rule Name.")
+                endif
+            endif
+
+
+            if !MCMData.SetNumericInstructionDebugNotification(newNumericIndex, NewNumericDebugNotification)
+                Debug.Notification("Could not save Debug Notification setting.")
+            endif
+
+            if !MCMData.SetNumericInstructionHUDNotification(newNumericIndex, NewNumericHUDNotification)
+                Debug.Notification("Could not save HUD Notification setting.")
+            endif
+
+
             MCMData.SetNumericInstructionExecutionMode( \
                 newNumericIndex, \
                 NewNumericExecutionMode \
@@ -5056,6 +5831,9 @@ Function CreateNumericRuleFromMCM()
         NewNumericExecutionMode = 0
         NewNumericExecutionInterval = 0.0
         NewNumericMessage = ""
+        NewNumericRuleName = ""
+        NewNumericDebugNotification = False
+        NewNumericHUDNotification = False
 
         ForcePageReset()
 
@@ -5104,7 +5882,7 @@ Function HandleBooleanSelect(Int Option)
 
         SetToggleOptionValue( \
             Option, \
-            NewBooleanRequired \
+            !NewBooleanRequired \
         )
 
         return
@@ -5161,7 +5939,7 @@ Function HandleBooleanSelect(Int Option)
 
                 SetToggleOptionValue( \
                     Option, \
-                    requiredValue \
+                    !requiredValue \
                 )
 
                 ForcePageReset()
@@ -5169,6 +5947,24 @@ Function HandleBooleanSelect(Int Option)
             endif
 
             return
+
+        endif
+
+        if CurrentPage == "Boolean Rules"
+
+            if BooleanDebugNotificationOptions[i] == Option
+                if MCMData.SetBooleanInstructionDebugNotification(i, !MCMData.GetBooleanInstructionDebugNotification(i))
+                    SetToggleOptionValue(Option, MCMData.GetBooleanInstructionDebugNotification(i))
+                endif
+                return
+            endif
+
+            if BooleanHUDNotificationOptions[i] == Option
+                if MCMData.SetBooleanInstructionHUDNotification(i, !MCMData.GetBooleanInstructionHUDNotification(i))
+                    SetToggleOptionValue(Option, MCMData.GetBooleanInstructionHUDNotification(i))
+                endif
+                return
+            endif
 
         endif
 
@@ -5238,6 +6034,24 @@ Function HandleNumericToggle(Int Option)
 
         ruleID = \
             MCMData.GetNumericInstructionRuleID(i)
+
+        if CurrentPage == "Numeric Rules"
+
+            if NumericDebugNotificationOptions[i] == Option
+                if MCMData.SetNumericInstructionDebugNotification(i, !MCMData.GetNumericInstructionDebugNotification(i))
+                    SetToggleOptionValue(Option, MCMData.GetNumericInstructionDebugNotification(i))
+                endif
+                return
+            endif
+
+            if NumericHUDNotificationOptions[i] == Option
+                if MCMData.SetNumericInstructionHUDNotification(i, !MCMData.GetNumericInstructionHUDNotification(i))
+                    SetToggleOptionValue(Option, MCMData.GetNumericInstructionHUDNotification(i))
+                endif
+                return
+            endif
+
+        endif
 
         if NumericEnabledOptions[i] == Option
 
@@ -5748,6 +6562,55 @@ EndFunction
 ; MENU OPEN
 ;==============================================================================
 Event OnOptionMenuOpen(Int Option)
+
+    if CurrentPage == "Key Input Configuration"
+
+        if Option == OptionKeyInputSelection
+
+            SetMenuDialogOptions(GetKeyInputEditorOptions())
+            SetMenuDialogStartIndex(KeyInputSelectedIndex + 1)
+            SetMenuDialogDefaultIndex(0)
+        elseif Option == OptionKeyInputMode
+            String[] keyModes = new String[2]
+            keyModes[0] = "Held"
+            keyModes[1] = "Toggle"
+            SetMenuDialogOptions(keyModes)
+            SetMenuDialogStartIndex(KeyInputEditorMode)
+            SetMenuDialogDefaultIndex(0)
+
+        endif
+
+        return
+
+    endif
+
+
+
+    if CurrentPage == "API Input Configuration"
+        if OptionAPIAdapterTriggerMode >= 0 && Option == OptionAPIAdapterTriggerMode
+            String[] triggerModes = new String[2]
+            triggerModes[0] = "Continuous Polling"
+            triggerModes[1] = "Hotkey"
+            SetMenuDialogOptions(triggerModes)
+            SetMenuDialogStartIndex(NewAPIAdapterTriggerMode)
+            SetMenuDialogDefaultIndex(0)
+            return
+        elseif OptionAPIAdapterTriggerEdge >= 0 && Option == OptionAPIAdapterTriggerEdge
+            String[] triggerEdges = new String[3]
+            triggerEdges[0] = "Key Press"
+            triggerEdges[1] = "Key Release"
+            triggerEdges[2] = "Press and Release"
+            SetMenuDialogOptions(triggerEdges)
+            SetMenuDialogStartIndex(NewAPIAdapterTriggerEdge)
+            SetMenuDialogDefaultIndex(0)
+            return
+        endif
+    endif
+
+    if OptionImportRuleSelection >= 0 && Option == OptionImportRuleSelection && (CurrentPage == "Boolean Rules" || CurrentPage == "Numeric Rules")
+        OpenStandaloneImportMenu(CurrentPage == "Numeric Rules")
+        return
+    endif
     if CurrentPage == "API Input Configuration" && Option == OptionAPIAdapterPriority
         String[] priorities = new String[3]
         priorities[0] = "Low"
@@ -5835,7 +6698,7 @@ Event OnOptionMenuOpen(Int Option)
             endif
             return
         elseif Option == OptionNumericInputType
-            SetMenuDialogOptions(GetRuleInputTypeOptions())
+            SetMenuDialogOptions(GetRuleInputTypeOptions(True))
             SetMenuDialogStartIndex(NewNumericInputType)
             SetMenuDialogDefaultIndex(0)
             return
@@ -6059,65 +6922,13 @@ Event OnOptionMenuOpen(Int Option)
     ; Import Rule Selection
     ;----------------------------------------------------------------------
 
-    if Option == OptionImportRuleSelection
-
-        if RuleImporter == None
-
-            String[] noImportRules = new String[1]
-
-            noImportRules[0] = \
-                "Importer unavailable"
-
-            SetMenuDialogOptions(noImportRules)
-
-            SetMenuDialogStartIndex(0)
-            SetMenuDialogDefaultIndex(0)
-
-            return
-
-        endif
-
-        Int importRuleCount = \
-            RuleImporter.GetAvailableRuleCount()
-
-        if importRuleCount <= 0
-
-            String[] noRules = new String[1]
-
-            noRules[0] = \
-                "No saved rules available"
-
-            SetMenuDialogOptions(noRules)
-
-            SetMenuDialogStartIndex(0)
-            SetMenuDialogDefaultIndex(0)
-
-            return
-
-        endif
-
-        BuildImportRuleList()
-
-        SetMenuDialogOptions( \
-            ImportRuleNames \
-        )
-
-        SetMenuDialogStartIndex( \
-            SelectedImportRuleIndex \
-        )
-
-        SetMenuDialogDefaultIndex(0)
-
-        return
-
-    endif
     ;----------------------------------------------------------------------
     ; State menus
     ;----------------------------------------------------------------------
 
     if Option == OptionBooleanState
 
-        stateOptions = GetRegisteredRuleStateOptions(False)
+        stateOptions = GetRegisteredRuleStateOptions(False, NewBooleanInputType)
 
         SetMenuDialogOptions(stateOptions)
 
@@ -6133,7 +6944,7 @@ Event OnOptionMenuOpen(Int Option)
 
     if Option == OptionNumericState
 
-        numericStateOptions = GetRegisteredRuleStateOptions(True)
+        numericStateOptions = GetRegisteredRuleStateOptions(True, NewNumericInputType)
 
         SetMenuDialogOptions(numericStateOptions)
 
@@ -6210,7 +7021,7 @@ Event OnOptionMenuOpen(Int Option)
 
     if Option == OptionNumericOperator
 
-        operatorList = new String[6]
+        operatorList = new String[9]
 
         operatorList[0] = ">"
         operatorList[1] = ">="
@@ -6218,6 +7029,9 @@ Event OnOptionMenuOpen(Int Option)
         operatorList[3] = "<="
         operatorList[4] = "=="
         operatorList[5] = "!="
+        operatorList[6] = "Value increased"
+        operatorList[7] = "Value decreased"
+        operatorList[8] = "Value changed"
 
         SetMenuDialogOptions(operatorList)
 
@@ -6303,8 +7117,7 @@ Event OnOptionMenuOpen(Int Option)
 
         SetMenuDialogOptions(scriptOptions)
 
-        menuIndex = \
-            GetSelectedAPIScriptMenuIndex()
+        menuIndex = scriptOptions.Find(GetSelectedAPIScriptText())
 
         if menuIndex < 0
 
@@ -6412,7 +7225,7 @@ Event OnOptionMenuOpen(Int Option)
 
         if NumericOperatorOptions[i] == Option
 
-            existingOperators = new String[6]
+            existingOperators = new String[9]
 
             existingOperators[0] = ">"
             existingOperators[1] = ">="
@@ -6420,6 +7233,9 @@ Event OnOptionMenuOpen(Int Option)
             existingOperators[3] = "<="
             existingOperators[4] = "=="
             existingOperators[5] = "!="
+            existingOperators[6] = "Value increased"
+            existingOperators[7] = "Value decreased"
+            existingOperators[8] = "Value changed"
 
             currentOperator = \
                 MCMData.GetNumericInstructionOperator(i)
@@ -6446,6 +7262,45 @@ EndEvent
 ;==============================================================================
 
 Event OnOptionMenuAccept(Int Option, Int Index)
+
+    if CurrentPage == "Key Input Configuration"
+
+        if Option == OptionKeyInputSelection
+            LoadKeyInputEditor(Index - 1)
+            ForcePageReset()
+        elseif Option == OptionKeyInputMode
+            if Index >= 0 && Index <= 1
+                KeyInputEditorMode = Index
+                ForcePageReset()
+            endif
+        endif
+
+        return
+
+    endif
+
+
+
+    if CurrentPage == "API Input Configuration"
+        if OptionAPIAdapterTriggerMode >= 0 && Option == OptionAPIAdapterTriggerMode
+            if Index >= 0 && Index <= 1
+                NewAPIAdapterTriggerMode = Index
+                ForcePageReset()
+            endif
+            return
+        elseif OptionAPIAdapterTriggerEdge >= 0 && Option == OptionAPIAdapterTriggerEdge
+            if Index >= 0 && Index <= 2
+                NewAPIAdapterTriggerEdge = Index
+                SetMenuOptionValue(Option, GetAPITriggerEdgeText(Index))
+            endif
+            return
+        endif
+    endif
+
+    if OptionImportRuleSelection >= 0 && Option == OptionImportRuleSelection && (CurrentPage == "Boolean Rules" || CurrentPage == "Numeric Rules")
+        AcceptStandaloneImportMenu(Option, Index, CurrentPage == "Numeric Rules")
+        return
+    endif
     if CurrentPage == "API Input Configuration" && Option == OptionAPIAdapterPriority
         if Index >= 0 && Index <= 2
             ; Apply a preset only when the user changes priority.
@@ -6481,6 +7336,7 @@ Event OnOptionMenuAccept(Int Option, Int Index)
 
             BooleanAPIScriptCategory = GetAPICategoryFromMenuIndex(Index)
             BooleanAPIScriptSearch = ""
+            RC2ResetScriptPage(False)
 
             ForcePageReset()
             return
@@ -6493,6 +7349,7 @@ Event OnOptionMenuAccept(Int Option, Int Index)
 
             APIActionScriptCategory = GetAPICategoryFromMenuIndex(Index)
             APIActionScriptSearch = ""
+            RC2ResetScriptPage(True)
 
             ForcePageReset()
             return
@@ -6519,7 +7376,14 @@ Event OnOptionMenuAccept(Int Option, Int Index)
             endif
             return
         elseif Option == OptionBooleanInputType
-            if Index == 0 || Index == 1
+            if Index >= 0 && Index <= 2
+
+                if NewBooleanInputType != Index
+                    NewBooleanStateID = -1
+                    NewBooleanNamespace = ""
+                    NewBooleanAPIInputID = -1
+                endif
+
                 NewBooleanInputType = Index
                 ForcePageReset()
             endif
@@ -6642,6 +7506,9 @@ Event OnOptionMenuAccept(Int Option, Int Index)
                 return
             endif
 
+            if RC2NavigateScriptPage(Index, True)
+                return
+            endif
             apiActionActualIndex = GetAPIActionScriptIndexFromMenuIndex(Index)
 
             if apiActionActualIndex < 0
@@ -6691,11 +7558,17 @@ Event OnOptionMenuAccept(Int Option, Int Index)
                 return
             endif
 
-            if Index < 0 || Index > APIManager.GetScriptCount()
+            if Index < 0 || Index > 1
                 return
             endif
-
-            APIActionSearchScope = Index - 1
+            if Index == 1
+                if APIActionSelectedScriptIndex < 0 || APIActionSelectedScriptObject <= 0
+                    return
+                endif
+                APIActionSearchScope = APIActionSelectedScriptIndex
+            else
+                APIActionSearchScope = -1
+            endif
 
             if APIActionSearchResults > 0
                 JValue.release(APIActionSearchResults)
@@ -6950,66 +7823,6 @@ Event OnOptionMenuAccept(Int Option, Int Index)
     ; Import Rule Selection
     ;----------------------------------------------------------------------
 
-    if Option == OptionImportRuleSelection
-
-        if RuleImporter == None
-
-            Debug.Trace( \
-                "[PSF] MCM: Cannot select import rule. Importer unavailable." \
-            )
-
-            return
-
-        endif
-
-        Int importRuleCount = \
-            RuleImporter.GetAvailableRuleCount()
-
-        if importRuleCount <= 0
-
-            Debug.Trace( \
-                "[PSF] MCM: Cannot select import rule. Catalogue empty." \
-            )
-
-            return
-
-        endif
-
-        if Index < 0 || Index >= importRuleCount
-
-            Debug.Trace( \
-                "[PSF] MCM: Invalid import rule selection index = " + \
-                Index \
-            )
-
-            return
-
-        endif
-
-        SelectedImportRuleIndex = Index
-
-        SetMenuOptionValue( \
-            Option, \
-            RuleImporter.GetAvailableRuleName( \
-                SelectedImportRuleIndex \
-            ) \
-        )
-
-        Debug.Trace( \
-            "[PSF] MCM: Selected import rule index = " + \
-            SelectedImportRuleIndex \
-        )
-
-        Debug.Trace( \
-            "[PSF] MCM: Selected import rule = " + \
-            RuleImporter.GetAvailableRuleName( \
-                SelectedImportRuleIndex \
-            ) \
-        )
-
-        return
-
-    endif
     ;----------------------------------------------------------------------
     ; States
     ;----------------------------------------------------------------------
@@ -7128,13 +7941,16 @@ Event OnOptionMenuAccept(Int Option, Int Index)
 
     if Option == OptionNumericOperator
 
+        if Index < 0 || Index > 8
+            return
+        endif
         NewNumericOperator = Index
-
-        SetMenuOptionValue( \
-            Option, \
-            GetOperatorText(Index) \
-        )
-
+        if Index >= 6
+            NewNumericExecutionMode = 0
+            NewNumericExecutionInterval = 0.0
+            NewNumericThreshold = 0.0
+        endif
+        ForcePageReset()
         return
 
     endif
@@ -7236,6 +8052,9 @@ Event OnOptionMenuAccept(Int Option, Int Index)
 
         endif
 
+        if RC2NavigateScriptPage(Index, False)
+            return
+        endif
         actualScriptIndex = \
             GetAPIScriptIndexFromMenuIndex(Index)
 
@@ -7296,11 +8115,17 @@ Event OnOptionMenuAccept(Int Option, Int Index)
             return
         endif
 
-        if Index > APIManager.GetScriptCount()
+        if Index > 1
             return
         endif
-
-        APIInputSearchScope = Index - 1
+        if Index == 1
+            if BooleanAPISelectedScriptIndex < 0 || BooleanAPISelectedScriptObject <= 0
+                return
+            endif
+            APIInputSearchScope = BooleanAPISelectedScriptIndex
+        else
+            APIInputSearchScope = -1
+        endif
 
         if APIInputSearchResults > 0
             JValue.release(APIInputSearchResults)
@@ -7481,6 +8306,10 @@ Event OnOptionMenuAccept(Int Option, Int Index)
 
             if result
 
+                if RuleManager != None
+                    RuleManager.ResetNumericRuleExecutionState(i)
+                endif
+
                 SetMenuOptionValue( \
                     Option, \
                     GetOperatorText(Index) \
@@ -7633,7 +8462,10 @@ Int Function GetSelectedAPIScriptMenuIndex()
         return 0
     endif
 
-    String[] options = GetAPIScriptMenuOptions()
+    String[] options = BuildFilteredAPIScriptOptions(BooleanAPIScriptSearch, BooleanAPIScriptCategory)
+    if options == None
+        return 0
+    endif
     String selectedName = APIManager.GetScriptName(BooleanAPISelectedScriptObject)
 
     Int index = options.Find(selectedName)
@@ -7875,6 +8707,31 @@ EndFunction
 ;==============================================================================
 
 Event OnOptionInputOpen(Int Option)
+
+    if CurrentPage == "Boolean Rules"
+        if OptionNewBooleanRuleName >= 0 && Option == OptionNewBooleanRuleName
+            SetInputDialogStartText(NewBooleanRuleName)
+            return
+        endif
+    elseif CurrentPage == "Numeric Rules"
+        if OptionNewNumericRuleName >= 0 && Option == OptionNewNumericRuleName
+            SetInputDialogStartText(NewNumericRuleName)
+            return
+        endif
+    endif
+
+
+    if CurrentPage == "Key Input Configuration"
+
+        if Option == OptionKeyInputName
+            SetInputDialogStartText(KeyInputEditorName)
+        endif
+
+        return
+
+    endif
+
+
     if HandleAPIActionCatalogueInputOpen(Option)
         return
     endif
@@ -8032,6 +8889,13 @@ Event OnOptionInputOpen(Int Option)
 
     While i < numericCount
 
+        if CurrentPage == "Numeric Rules"
+            if NumericRuleNameOptions[i] >= 0 && NumericRuleNameOptions[i] == Option
+                SetInputDialogStartText(MCMData.GetNumericInstructionRuleName(i))
+                return
+            endif
+        endif
+
         if NumericMessageOptions[i] == Option
 
             currentText = \
@@ -8060,6 +8924,13 @@ Event OnOptionInputOpen(Int Option)
 
     While i < booleanCount
 
+        if CurrentPage == "Boolean Rules"
+            if BooleanRuleNameOptions[i] >= 0 && BooleanRuleNameOptions[i] == Option
+                SetInputDialogStartText(MCMData.GetBooleanInstructionRuleName(i))
+                return
+            endif
+        endif
+
         if BooleanMessageOptions[i] == Option
 
             currentBooleanText = \
@@ -8087,6 +8958,34 @@ EndEvent
 ;==============================================================================
 
 Event OnOptionInputAccept(Int Option, String Value)
+
+    if CurrentPage == "Boolean Rules"
+        if OptionNewBooleanRuleName >= 0 && Option == OptionNewBooleanRuleName
+            NewBooleanRuleName = Value
+            SetInputOptionValue(Option, Value)
+            return
+        endif
+    elseif CurrentPage == "Numeric Rules"
+        if OptionNewNumericRuleName >= 0 && Option == OptionNewNumericRuleName
+            NewNumericRuleName = Value
+            SetInputOptionValue(Option, Value)
+            return
+        endif
+    endif
+
+
+    if CurrentPage == "Key Input Configuration"
+
+        if Option == OptionKeyInputName
+            KeyInputEditorName = Value
+            SetInputOptionValue(Option, Value)
+        endif
+
+        return
+
+    endif
+
+
     if HandleAPIActionCatalogueInputAccept(Option, Value)
         return
     endif
@@ -8107,6 +9006,8 @@ Event OnOptionInputAccept(Int Option, String Value)
         elseif Option == OptionAPIActionScriptSearch
 
             APIActionScriptSearch = Value
+            RC2ResetScriptPage(True)
+            APIActionSearchScope = -1
             NewAPIActionTargetReference = None
             APIActionSpellSearch = ""
             APIActionSelectedSpellLabel = ""
@@ -8187,6 +9088,7 @@ Bool resultBoolean
     if Option == OptionBooleanRuleSearch
 
         BooleanRuleSearch = Value
+        BooleanListPage = 0
 
         SetInputOptionValue( \
             Option, \
@@ -8206,6 +9108,8 @@ Bool resultBoolean
     if Option == OptionBooleanAPIScriptSearch
 
         BooleanAPIScriptSearch = Value
+        RC2ResetScriptPage(False)
+        APIInputSearchScope = -1
 
         BooleanAPISelectedScriptIndex = -1
         BooleanAPISelectedScriptObject = 0
@@ -8319,6 +9223,20 @@ Bool resultBoolean
     While i < numericCount
 
 
+        if CurrentPage == "Numeric Rules"
+            if NumericRuleNameOptions[i] >= 0 && NumericRuleNameOptions[i] == Option
+
+                if Value != ""
+                    if MCMData.SetNumericInstructionRuleName(i, Value)
+                        SetInputOptionValue(Option, Value)
+                        ForcePageReset()
+                    endif
+                endif
+
+                return
+            endif
+        endif
+
         if NumericMessageOptions[i] == Option
 
             result = \
@@ -8357,6 +9275,20 @@ Bool resultBoolean
 
     While booleanIndex < booleanCount
 
+
+        if CurrentPage == "Boolean Rules"
+            if BooleanRuleNameOptions[booleanIndex] >= 0 && BooleanRuleNameOptions[booleanIndex] == Option
+
+                if Value != ""
+                    if MCMData.SetBooleanInstructionRuleName(booleanIndex, Value)
+                        SetInputOptionValue(Option, Value)
+                        ForcePageReset()
+                    endif
+                endif
+
+                return
+            endif
+        endif
 
         if BooleanMessageOptions[booleanIndex] == Option
 
@@ -8671,12 +9603,10 @@ Function DrawAPIActionConfigurationPage()
     OptionAPIActionScript = -1
     OptionAPIActionFavourite = -1
 
-    if APIActionSearchScope >= 0
-        OptionAPIActionScriptCategory = AddMenuOption("Script Category", GetAPIScriptCategoryText(APIActionScriptCategory))
-        OptionAPIActionScriptSearch = AddInputOption("Search Scripts", FormatMCMSearch(APIActionScriptSearch))
-        OptionAPIActionScript = AddMenuOption("API Script", GetSelectedAPIActionScriptText())
-        OptionAPIActionFavourite = AddTextOption("Favourite", GetAPIFavouriteToggleText(APIActionSelectedScriptObject))
-    endif
+    OptionAPIActionScriptCategory = AddMenuOption("Script Category", GetAPIScriptCategoryText(APIActionScriptCategory))
+    OptionAPIActionScriptSearch = AddInputOption("Search Scripts", FormatMCMSearch(APIActionScriptSearch))
+    OptionAPIActionScript = AddMenuOption("API Script", GetSelectedAPIActionScriptText())
+    OptionAPIActionFavourite = AddTextOption("Favourite", GetAPIFavouriteToggleText(APIActionSelectedScriptObject))
     OptionAPIActionFunctionSearch = AddInputOption("Search Functions", FormatMCMSearch(APIActionFunctionSearch))
 
     OptionAPIActionFunction = AddMenuOption("API Function", GetSelectedAPIActionFunctionText())
@@ -9013,6 +9943,8 @@ Function ClearAPIActionEditor()
     APIActionSelectedSpellLocalFormID = ""
 
     APIActionScriptSearch = ""
+
+    RC2ResetScriptPage(True)
     APIActionFunctionSearch = ""
 
     APIActionSelectedScriptIndex = -1
@@ -9082,9 +10014,9 @@ Function EnsureAPIActionEditorReady()
 
     EnsureAPIActionReferenceArrays()
 
-    if Pages.Length != 10
+    if Pages.Length != 11
 
-        Pages = new String[10]
+        Pages = new String[11]
 
         Pages[0] = "Settings"
         Pages[1] = "Status"
@@ -9099,6 +10031,7 @@ Function EnsureAPIActionEditorReady()
         Pages[7] = "Diagnostics"
         Pages[8] = "API Catalogue"
         Pages[9] = "API Action Configuration"
+    Pages[10] = "Key Input Configuration"
 
         Debug.Trace("[PSF][MCM] API Action page registered.")
 
@@ -10196,20 +11129,49 @@ EndEvent
 Bool Function EnsureAPIActionConfigurationReady()
 
     if ServiceHub == None
-        return False
+
+        Debug.Trace("[ACTION SERVICE] MCM ServiceHub missing.")
+
+        PSFServiceHub recoveredHub = Game.GetFormFromFile(0x48AE, "PSF_Framework.esp") as PSFServiceHub
+
+        if recoveredHub == None
+            Debug.Trace("[ACTION SERVICE] Recovery failed.")
+            return False
+        endif
+
+        if recoveredHub.GetMCMData() != MCMData
+            Debug.Trace("[ACTION SERVICE] Recovery refused: MCMData mismatch.")
+            return False
+        endif
+
+        ServiceHub = recoveredHub
+
+        Debug.Trace("[ACTION SERVICE] ServiceHub recovered.")
+
     endif
 
     APIActionConfigurationManager = ServiceHub.GetAPIActionConfigurationManager()
 
     if APIActionConfigurationManager == None
+        Debug.Trace("[ACTION SERVICE] Configuration manager missing.")
         return False
     endif
 
     if APIActionConfigurationManager.IsConfigurationReady()
+
+        Debug.Trace("[ACTION SERVICE] Ready. Count=" + APIActionConfigurationManager.GetActionCount())
+
         return True
+
     endif
 
-    return ServiceHub.InitializeAPIActionConfigurationManager()
+    Debug.Trace("[ACTION SERVICE] Attempting initialization.")
+
+    Bool ready = ServiceHub.InitializeAPIActionConfigurationManager()
+
+    Debug.Trace("[ACTION SERVICE] Initialization result=" + ready + " Count=" + APIActionConfigurationManager.GetActionCount())
+
+    return ready
 
 EndFunction
 
@@ -10775,47 +11737,43 @@ Function LoadSelectedAPIAction()
     String apiScriptName = JMap.getStr(entry, "script")
     String functionName = JMap.getStr(entry, "function")
 
-    Int scriptIndex = -1
+    Int scriptIndex = APIManager.FindScriptIndex(apiScriptName)
     Int functionIndex = -1
     Int scriptObject = 0
     Int functionObject = 0
     Int i = 0
-
-    While i < APIManager.GetScriptCount() && scriptIndex < 0
-
-        Int candidate = APIManager.GetScriptByIndex(i)
-
-        if APIManager.GetScriptName(candidate) == apiScriptName
-            scriptIndex = i
-            scriptObject = candidate
-        endif
-
-        i += 1
-
-    EndWhile
 
     if scriptIndex < 0
         Debug.Notification("[PSF] Saved script not in catalogue.")
         return
     endif
 
-    i = 0
+    scriptObject = APIManager.GetScriptByIndex(scriptIndex)
 
-    While i < APIManager.GetFunctionCount(scriptObject) && functionIndex < 0
-
-        Int candidateFunction = APIManager.GetFunctionByIndex(scriptObject, i)
-
-        if APIManager.GetFunctionName(candidateFunction) == functionName
-            functionIndex = i
-            functionObject = candidateFunction
+    if APIManager.IsNativeSearchReady()
+        functionIndex = PSFAPISearch.FindFunctionExact(scriptIndex, functionName)
+        if functionIndex >= 0
+            functionObject = APIManager.GetFunctionByIndex(scriptObject, functionIndex)
         endif
+    else
+        Int functionCount = APIManager.GetFunctionCount(scriptObject)
+        While i < functionCount && functionIndex < 0
+            Int candidateFunction = APIManager.GetFunctionByIndex(scriptObject, i)
+            if APIManager.GetFunctionName(candidateFunction) == functionName
+                functionIndex = i
+                functionObject = candidateFunction
+            endif
+            i += 1
+        EndWhile
+    endif
 
-        i += 1
-
-    EndWhile
-
-    if functionIndex < 0
+    if functionIndex < 0 || functionObject <= 0
         Debug.Notification("[PSF] Saved function not in catalogue.")
+        return
+    endif
+
+    if APIManager.GetFunctionName(functionObject) != functionName
+        Debug.Notification("[PSF] Saved function mapping mismatch.")
         return
     endif
 
@@ -11106,18 +12064,36 @@ EndFunction
 
 
 String Function GetRuleInputTypeText(Int aiType)
+
     if aiType == 1
-        return "API Input Adapter"
+        return "API Input"
+    elseif aiType == 2
+        return "Key Input"
     endif
 
-    return "Registered State"
+    return "PSF Adapter"
+
 EndFunction
 
-String[] Function GetRuleInputTypeOptions()
-    String[] options = new String[2]
-    options[0] = "Registered State"
-    options[1] = "API Input Adapter"
+String[] Function GetRuleInputTypeOptions(Bool abNumeric = False)
+
+    String[] options
+
+    if abNumeric
+        options = new String[2]
+    else
+        options = new String[3]
+    endif
+
+    options[0] = "PSF Adapter"
+    options[1] = "API Input"
+
+    if !abNumeric
+        options[2] = "Key Input"
+    endif
+
     return options
+
 EndFunction
 
 String Function RuleActionTypeText(Int aiType)
@@ -11222,11 +12198,9 @@ String Function ExecuteConfiguredAPIInput()
         return "ERROR: Unsupported return type"
     endif
 
-    ; Initial verification restricted to known read-only functions.
-    Bool approved = APIManager.IsRuntimeAPIApproved(apiScriptName, functionName)
-
-    if !approved
-        return "ERROR: Not approved"
+    String eligibilityError = APIManager.GetRuntimeAPIEligibilityError(apiScriptName, BooleanAPISelectedFunctionObject)
+    if eligibilityError != ""
+        return "ERROR: " + eligibilityError
     endif
 
     String targetMode = "G"
@@ -11378,6 +12352,9 @@ Function QueueAPIInputTest()
         return
     endif
 
+    if !ShowMessage("Test this API function once after closing the menu? Only test functions you trust.", True)
+        return
+    endif
     APIInputTestPending = True
     APIInputLastResult = "Awaiting execution"
     APIInputTestStatus = "QUEUED"
@@ -11390,11 +12367,19 @@ EndFunction
 
 Function RunAPIInputTestInMenu()
 
+    PSFLogging.SetCategoryEnabled(8, True)
+    PSFLogging.WriteLog(8, "[API TEST DIAG] Entered input test")
+    PSFLogging.WriteLog(8, "[API TEST DIAG] InputPending=" + APIInputTestPending + " InputRunning=" + APIInputTestRunning)
+    PSFLogging.WriteLog(8, "[API TEST DIAG] ActionPending=" + APIActionTestPending + " ActionRunning=" + APIActionTestRunning)
+
     if APIInputTestPending || APIInputTestRunning
+        PSFLogging.WriteLog(8, "[API TEST DIAG] Blocked by input test flags")
+        Debug.Notification("[Argus] Input test already pending or running.")
         return
     endif
 
     if APIActionTestPending || APIActionTestRunning
+        PSFLogging.WriteLog(8, "[API TEST DIAG] Blocked by action test flags")
         Debug.Notification("[PSF] Action test pending or running.")
         return
     endif
@@ -11403,9 +12388,11 @@ Function RunAPIInputTestInMenu()
     APIInputTestStatus = "RUNNING"
     APIInputLastResult = "Reading..."
 
-    Debug.Trace("[PSF API INPUT] Starting in-menu test.")
+    PSFLogging.WriteLog(8, "[API TEST DIAG] Starting execution")
 
     APIInputLastResult = ExecuteConfiguredAPIInput()
+
+    PSFLogging.WriteLog(8, "[API TEST DIAG] Result=" + APIInputLastResult)
 
     if StringUtil.Find(APIInputLastResult, "ERROR:") == 0
         APIInputTestStatus = "FAILED"
@@ -11415,8 +12402,7 @@ Function RunAPIInputTestInMenu()
 
     APIInputTestRunning = False
 
-    Debug.Trace("[PSF API INPUT] In-menu result = " + APIInputLastResult)
-    Debug.Trace("[PSF API INPUT] In-menu status = " + APIInputTestStatus)
+    PSFLogging.WriteLog(8, "[API TEST DIAG] Status=" + APIInputTestStatus)
 
 EndFunction
 
@@ -11572,7 +12558,7 @@ Bool Function IsUnsupportedMovementRuleState(String asNamespace)
     return asNamespace == "psf.player.walking" || asNamespace == "psf.player.jumping" || asNamespace == "psf.player.sleeping" || IsBetaHiddenWetnessState(asNamespace)
 EndFunction
 
-String[] Function GetRegisteredRuleStateOptions(Bool abNumeric)
+String[] Function GetRegisteredRuleStateOptions(Bool abNumeric, Int aiInputType = 0)
 
     String[] emptyOptions = new String[1]
     emptyOptions[0] = "No compatible registered states"
@@ -11606,8 +12592,18 @@ String[] Function GetRegisteredRuleStateOptions(Bool abNumeric)
 
         compatible = False
 
-        if StringUtil.Find(ns, "psf.api.entry.") != 0 && !IsUnsupportedMovementRuleState(ns)
-            compatible = True
+        if aiInputType == 2
+
+            if StringUtil.Find(ns, "psf.keys.") == 0 && !abNumeric
+                compatible = True
+            endif
+
+        elseif aiInputType == 0
+
+            if StringUtil.Find(ns, "psf.api.entry.") != 0 && StringUtil.Find(ns, "psf.keys.") != 0 && !IsUnsupportedMovementRuleState(ns)
+                compatible = True
+            endif
+
         endif
 
         if compatible
@@ -11683,84 +12679,35 @@ EndFunction
 ;==============================================================================
 
 String[] Function GetAPIInputSearchScopeOptions()
-
     String[] options
-    Int count
-    Int i
-    Int catalogueScript
-
-    if APIManager == None
+    if BooleanAPISelectedScriptIndex >= 0 && BooleanAPISelectedScriptObject > 0
+        options = new String[2]
+        options[1] = "Selected Script"
+    else
         options = new String[1]
-        options[0] = "All Scripts"
-        return options
     endif
-
-    if !APIManager.IsReady()
-        options = new String[1]
-        options[0] = "All Scripts"
-        return options
-    endif
-
-    count = APIManager.GetScriptCount()
-    options = Utility.CreateStringArray(count + 1)
-
     options[0] = "All Scripts"
-
-    i = 0
-
-    While i < count
-
-        catalogueScript = APIManager.GetScriptByIndex(i)
-
-        options[i + 1] = APIManager.GetScriptName(catalogueScript)
-
-        i += 1
-
-    EndWhile
-
     return options
-
 EndFunction
+
 
 
 String Function GetAPIInputSearchScopeText()
-
-    if APIInputSearchScope < 0
-        return "All Scripts"
+    if APIInputSearchScope >= 0 && APIInputSearchScope == BooleanAPISelectedScriptIndex && BooleanAPISelectedScriptObject > 0
+        return "Selected Script"
     endif
-
-    if APIManager == None
-        return "All Scripts"
-    endif
-
-    Int catalogueScript = APIManager.GetScriptByIndex(APIInputSearchScope)
-
-    if catalogueScript <= 0
-        return "All Scripts"
-    endif
-
-    return APIManager.GetScriptName(catalogueScript)
-
+    return "All Scripts"
 EndFunction
+
 
 
 Int Function GetAPIInputSearchScopeMenuIndex()
-
-    if APIInputSearchScope < 0
-        return 0
+    if APIInputSearchScope >= 0 && APIInputSearchScope == BooleanAPISelectedScriptIndex && BooleanAPISelectedScriptObject > 0
+        return 1
     endif
-
-    if APIManager == None
-        return 0
-    endif
-
-    if APIInputSearchScope >= APIManager.GetScriptCount()
-        return 0
-    endif
-
-    return APIInputSearchScope + 1
-
+    return 0
 EndFunction
+
 
 
 ;==============================================================================
@@ -11792,6 +12739,10 @@ String[] Function BuildAPIInputGlobalSearchOptions()
         return options
     endif
 
+    if APIInputSearchScope != BooleanAPISelectedScriptIndex || BooleanAPISelectedScriptObject <= 0
+        APIInputSearchScope = -1
+    endif
+
     APIInputSearchResults = APIManager.SearchCatalogueFunctions(BooleanAPIFunctionSearch, APIInputSearchScope)
 
     if APIInputSearchResults <= 0
@@ -11810,10 +12761,10 @@ String[] Function BuildAPIInputGlobalSearchOptions()
 
     visibleCount = count
 
-    if visibleCount > 64
+    if visibleCount >= 64
         visibleCount = 64
         options = Utility.CreateStringArray(65)
-        options[64] = "More results - refine search"
+        options[64] = "64 results shown - refine search"
     else
         options = Utility.CreateStringArray(visibleCount)
     endif
@@ -11887,82 +12838,33 @@ Int Function GetAPIInputGlobalSearchMenuIndex()
 EndFunction
 
 String[] Function GetAPIActionSearchScopeOptions()
-
     String[] options
-    Int count
-    Int i
-    Int catalogueScript
-
-    if APIManager == None
+    if APIActionSelectedScriptIndex >= 0 && APIActionSelectedScriptObject > 0
+        options = new String[2]
+        options[1] = "Selected Script"
+    else
         options = new String[1]
-        options[0] = "All Scripts"
-        return options
     endif
-
-    if !APIManager.IsReady()
-        options = new String[1]
-        options[0] = "All Scripts"
-        return options
-    endif
-
-    count = APIManager.GetScriptCount()
-    options = Utility.CreateStringArray(count + 1)
-
     options[0] = "All Scripts"
-
-    i = 0
-
-    While i < count
-
-        catalogueScript = APIManager.GetScriptByIndex(i)
-
-        options[i + 1] = APIManager.GetScriptName(catalogueScript)
-
-        i += 1
-
-    EndWhile
-
     return options
-
 EndFunction
+
 
 String Function GetAPIActionSearchScopeText()
-
-    if APIActionSearchScope < 0
-        return "All Scripts"
+    if APIActionSearchScope >= 0 && APIActionSearchScope == APIActionSelectedScriptIndex && APIActionSelectedScriptObject > 0
+        return "Selected Script"
     endif
-
-    if APIManager == None
-        return "All Scripts"
-    endif
-
-    Int catalogueScript = APIManager.GetScriptByIndex(APIActionSearchScope)
-
-    if catalogueScript <= 0
-        return "All Scripts"
-    endif
-
-    return APIManager.GetScriptName(catalogueScript)
-
+    return "All Scripts"
 EndFunction
+
 
 Int Function GetAPIActionSearchScopeMenuIndex()
-
-    if APIActionSearchScope < 0
-        return 0
+    if APIActionSearchScope >= 0 && APIActionSearchScope == APIActionSelectedScriptIndex && APIActionSelectedScriptObject > 0
+        return 1
     endif
-
-    if APIManager == None
-        return 0
-    endif
-
-    if APIActionSearchScope >= APIManager.GetScriptCount()
-        return 0
-    endif
-
-    return APIActionSearchScope + 1
-
+    return 0
 EndFunction
+
 
 String[] Function BuildAPIActionGlobalSearchOptions()
 
@@ -11989,6 +12891,10 @@ String[] Function BuildAPIActionGlobalSearchOptions()
         return options
     endif
 
+    if APIActionSearchScope != APIActionSelectedScriptIndex || APIActionSelectedScriptObject <= 0
+        APIActionSearchScope = -1
+    endif
+
     APIActionSearchResults = APIManager.SearchCatalogueFunctions(APIActionFunctionSearch, APIActionSearchScope)
 
     if APIActionSearchResults <= 0
@@ -12007,10 +12913,10 @@ String[] Function BuildAPIActionGlobalSearchOptions()
 
     visibleCount = count
 
-    if visibleCount > 64
+    if visibleCount >= 64
         visibleCount = 64
         options = Utility.CreateStringArray(65)
-        options[64] = "More results - refine search"
+        options[64] = "64 results shown - refine search"
     else
         options = Utility.CreateStringArray(visibleCount)
     endif
@@ -13173,4 +14079,582 @@ String Function GetPackageRuleDisplayName(String asMessage, Int aiRuleID, String
         Return asMessage
     EndIf
     Return "Rule " + aiRuleID + " - " + asNamespace
+EndFunction
+
+
+
+
+;==============================================================================
+; STANDALONE JSON IMPORT UI
+;==============================================================================
+String Function StandaloneSelectedFile(Bool numeric)
+    If numeric
+        Return StandaloneNumericFile
+    EndIf
+    Return StandaloneBooleanFile
+EndFunction
+
+Function DrawStandaloneImport(Bool numeric)
+    AddHeaderOption("Import Rule")
+    If MCMData == None
+        AddTextOption("Importer", "Unavailable")
+        Return
+    EndIf
+    If MCMData.RCGetStandalonePackageManager() == None
+        AddTextOption("Importer", "Open Package Manager once")
+        Return
+    EndIf
+    String fileName = StandaloneSelectedFile(numeric)
+    If fileName == ""
+        fileName = "Select JSON file"
+    EndIf
+    OptionImportRuleSelection = AddMenuOption("Rule File to Import", fileName)
+    OptionImportSelectedRule = AddTextOption("Import Selected Rule(s)", ">> IMPORT <<")
+EndFunction
+
+Function OpenStandaloneImportMenu(Bool numeric)
+    StandaloneImportFiles = None
+    If MCMData != None
+        PSFRulePackageManager manager = MCMData.RCGetStandalonePackageManager()
+        If manager != None
+            ; Use the same directory enumeration as the working Package Manager.
+            ; Validate JSON content only after the player selects a file.
+            StandaloneImportFiles = manager.GetPackageFiles()
+            If StandaloneImportFiles != None
+                Int fileIndex = 0
+                While fileIndex < StandaloneImportFiles.Length
+                    StandaloneImportFiles[fileIndex] = manager.PackageBaseName(StandaloneImportFiles[fileIndex])
+                    fileIndex += 1
+                EndWhile
+                Debug.Trace("[ARGUS IMPORT] JSON selection file count=" + StandaloneImportFiles.Length)
+            EndIf
+        Else
+            Debug.Trace("[ARGUS IMPORT] Package Manager reference unavailable.")
+        EndIf
+    EndIf
+    If StandaloneImportFiles == None || StandaloneImportFiles.Length == 0
+        String[] empty = new String[1]
+        empty[0] = "No JSON files found"
+        SetMenuDialogOptions(empty)
+        SetMenuDialogStartIndex(0)
+        SetMenuDialogDefaultIndex(0)
+        Return
+    EndIf
+    Int selected = 0
+    Int i = 0
+    While i < StandaloneImportFiles.Length
+        If StandaloneImportFiles[i] == StandaloneSelectedFile(numeric)
+            selected = i
+        EndIf
+        i += 1
+    EndWhile
+    SetMenuDialogOptions(StandaloneImportFiles)
+    SetMenuDialogStartIndex(selected)
+    SetMenuDialogDefaultIndex(0)
+EndFunction
+
+Function AcceptStandaloneImportMenu(Int option, Int index, Bool numeric)
+    If StandaloneImportFiles == None || index < 0 || index >= StandaloneImportFiles.Length
+        Return
+    EndIf
+    String fileName = StandaloneImportFiles[index]
+    If numeric
+        StandaloneNumericFile = fileName
+    Else
+        StandaloneBooleanFile = fileName
+    EndIf
+    SetMenuOptionValue(option, fileName)
+EndFunction
+
+Function ImportStandaloneFile(Bool numeric)
+    If MCMData == None || !MCMData.RCHasLiveDatabase()
+        ShowMessage("Global rule database is not ready.", False)
+        Return
+    EndIf
+    PSFRulePackageManager manager = MCMData.RCGetStandalonePackageManager()
+    If manager == None
+        ShowMessage("Open Argus Package Manager once, then return here.", False)
+        Return
+    EndIf
+    String fileName = StandaloneSelectedFile(numeric)
+    Int root = manager.RCReadStandaloneFile(fileName)
+    If root <= 0
+        ShowMessage("Select a valid portable rule JSON file first.", False)
+        Return
+    EndIf
+    Int rows = JMap.getObj(root, "booleanRules")
+    If numeric
+        rows = JMap.getObj(root, "numericRules")
+    EndIf
+    Int total = JArray.count(rows)
+    If total <= 0
+        JValue.release(root)
+        ShowMessage("This JSON file contains no rules for this page.", False)
+        Return
+    EndIf
+    Int i = 0
+    Int imported = 0
+    Int replaced = 0
+    Int skipped = 0
+    Int failed = 0
+    Int enabledCount = 0
+    Bool stop = False
+    While i < total && !stop
+        Int row = JArray.getObj(rows, i)
+        String name = JMap.getStr(row, "Message")
+        String labelText = name
+        If labelText == ""
+            labelText = "Unnamed rule " + (i + 1) + " - " + JMap.getStr(row, "namespace")
+        EndIf
+        If ShowMessage("Rule " + (i + 1) + "/" + total + ": Import " + labelText + "?", True, "Import", "Skip")
+            Int replaceID = -1
+            Bool replaceNumeric = False
+            Bool duplicate = False
+            Int j = 0
+            Int bc = MCMData.GetBooleanInstructionCount()
+            Int nc = MCMData.GetNumericInstructionCount()
+            While name != "" && j < bc + nc && replaceID < 0
+                Bool candidateNumeric = j >= bc
+                Int candidateIndex = j
+                String existingName = ""
+                Int candidateID = -1
+                If candidateNumeric
+                    candidateIndex = j - bc
+                    existingName = MCMData.GetNumericInstructionMessage(candidateIndex)
+                    candidateID = MCMData.GetNumericInstructionRuleID(candidateIndex)
+                Else
+                    existingName = MCMData.GetBooleanInstructionMessage(candidateIndex)
+                    candidateID = MCMData.GetBooleanInstructionRuleID(candidateIndex)
+                EndIf
+                If existingName == name
+                    duplicate = True
+                    String typeName = "Boolean"
+                    If candidateNumeric
+                        typeName = "Numeric"
+                    EndIf
+                    If ShowMessage("Replace existing " + typeName + " rule [" + candidateID + "] " + name + "? It will become standalone and all old settings will be replaced.", True, "Replace", "Skip")
+                        replaceID = candidateID
+                        replaceNumeric = candidateNumeric
+                    EndIf
+                EndIf
+                j += 1
+            EndWhile
+            If duplicate && replaceID < 0
+                skipped += 1
+            Else
+                Int count = MCMData.GetBooleanInstructionCount()
+                If numeric
+                    count = MCMData.GetNumericInstructionCount()
+                EndIf
+                If count >= 64 && (replaceID < 0 || replaceNumeric != numeric)
+                    ShowMessage("Rule limit reached (64 per type). Rule not imported.", False)
+                    failed += 1
+                Else
+                    Bool activate = ShowMessage("Enable " + labelText + " after import? Required API configurations may be enabled or reused even if the rule is left disabled.", True, "Enable", "Leave Disabled")
+                    Int result = manager.RCImportStandaloneRow(row, numeric, replaceID, replaceNumeric, activate)
+                    If result >= 0
+                        If replaceID >= 0
+                            replaced += 1
+                        Else
+                            imported += 1
+                        EndIf
+                        If activate
+                            enabledCount += 1
+                        EndIf
+                        If RuleManager != None
+                            RuleManager.UpdateExecutionScheduler()
+                        EndIf
+                    ElseIf result == -2
+                        ShowMessage("Rule stored locally, but global publication failed. Import stopped; retry publication in Package Manager.", False)
+                        failed += 1
+                        stop = True
+                    Else
+                        ShowMessage("Rule import failed. Check Papyrus log. Unused API dependencies may remain.", False)
+                        failed += 1
+                    EndIf
+                EndIf
+            EndIf
+        Else
+            skipped += 1
+            If i + 1 < total
+                If !ShowMessage("Continue with remaining rules?", True, "Continue", "Cancel remaining")
+                    stop = True
+                EndIf
+            EndIf
+        EndIf
+        i += 1
+    EndWhile
+    JValue.release(root)
+    ShowMessage("Import complete. Added: " + imported + ", Replaced: " + replaced + ", Enabled: " + enabledCount + ", Skipped: " + skipped + ", Failed: " + failed + ", Not processed: " + (total - i), False)
+    ForcePageReset()
+EndFunction
+
+
+String Function GetAPITriggerModeText(Int aiMode)
+
+    if aiMode == 1
+        return "Hotkey"
+    endif
+
+    return "Continuous Polling"
+
+EndFunction
+
+
+String Function GetAPITriggerEdgeText(Int aiEdge)
+
+    if aiEdge == 1
+        return "Key Release"
+    elseif aiEdge == 2
+        return "Press and Release"
+    endif
+
+    return "Key Press"
+
+EndFunction
+
+
+; ARGUS HOTKEY ASSIGNMENT
+
+Event OnOptionKeyMapChange(Int Option, Int KeyCode, String ConflictControl, String ConflictName)
+
+    if CurrentPage == "Key Input Configuration"
+
+        if Option != OptionKeyInputPrimary && Option != OptionKeyInputSecondary
+            return
+        endif
+
+        if KeyCode < 1 || KeyCode > 281
+            return
+        endif
+
+        if Option == OptionKeyInputPrimary
+
+            if KeyCode == KeyInputEditorSecondary
+                ShowMessage("Primary and secondary keys must be different.", False)
+                return
+            endif
+
+            KeyInputEditorPrimary = KeyCode
+
+        elseif Option == OptionKeyInputSecondary
+
+            if KeyCode == KeyInputEditorPrimary
+                ShowMessage("Primary and secondary keys must be different.", False)
+                return
+            endif
+
+            KeyInputEditorSecondary = KeyCode
+
+        endif
+
+        SetKeyMapOptionValue(Option, KeyCode)
+
+        return
+
+    endif
+
+
+
+    if CurrentPage != "API Input Configuration"
+        return
+    endif
+
+    if NewAPIAdapterTriggerMode != 1
+        return
+    endif
+
+    if OptionAPIAdapterTriggerKey < 0 || Option != OptionAPIAdapterTriggerKey
+        return
+    endif
+
+    if KeyCode < 1 || KeyCode > 281
+        ShowMessage("Please select a valid hotkey.", False)
+        return
+    endif
+
+    if ConflictControl != ""
+        if !ShowMessage("This key is already assigned to " + ConflictControl + ". Share this key?", True)
+            return
+        endif
+    endif
+
+    NewAPIAdapterTriggerKey = KeyCode
+    SetKeyMapOptionValue(Option, KeyCode)
+
+EndEvent
+
+
+
+
+; KEY INPUT CONFIGURATION EDITOR
+
+Int KeyInputSelectedIndex = -1
+String KeyInputEditorName = ""
+Int KeyInputEditorPrimary = -1
+Int KeyInputEditorSecondary = -1
+
+Int KeyInputEditorMode = 0
+Bool KeyInputEditorInvert = False
+Int OptionKeyInputMode = -1
+Int OptionKeyInputInvert = -1
+Int OptionKeyInputSelection = -1
+Int OptionKeyInputName = -1
+Int OptionKeyInputPrimary = -1
+Int OptionKeyInputSecondary = -1
+Int OptionKeyInputClearSecondary = -1
+Int OptionKeyInputEnabled = -1
+Int OptionKeyInputSave = -1
+Int OptionKeyInputDelete = -1
+
+PSFKeyInputAdapter Function GetRuntimeKeyInputAdapter()
+
+    if ServiceHub == None
+        return None
+    endif
+
+    PSFAdapterManager manager = ServiceHub.GetAdapterManager()
+
+    if manager == None
+        return None
+    endif
+
+    Int i = 0
+
+    while i < manager.GetAdapterCount()
+
+        PSFAdapter registered = manager.GetAdapterByIndex(i)
+
+        if registered != None
+            if registered.GetAdapterID() == "psf.keys"
+                return registered as PSFKeyInputAdapter
+            endif
+        endif
+
+        i += 1
+
+    endwhile
+
+    return None
+
+EndFunction
+
+Function ClearKeyInputEditor()
+
+    KeyInputSelectedIndex = -1
+    KeyInputEditorName = ""
+    KeyInputEditorMode = 0
+    KeyInputEditorInvert = False
+    KeyInputEditorPrimary = -1
+    KeyInputEditorSecondary = -1
+
+EndFunction
+
+
+Function DrawKeyInputConfigurationPage()
+
+    SetCursorFillMode(TOP_TO_BOTTOM)
+
+    AddHeaderOption("Key Input Configuration")
+
+    PSFKeyInputAdapter adapter = GetRuntimeKeyInputAdapter()
+
+    if adapter == None
+        AddTextOption("Status", "Adapter unavailable")
+        return
+    endif
+
+    if !adapter.IsKeyConfigurationReady()
+        AddTextOption("Status", "Configuration unavailable")
+        return
+    endif
+
+    if KeyInputSelectedIndex >= adapter.GetStateCount()
+        ClearKeyInputEditor()
+    endif
+
+    String selectedName = "New Input"
+
+    if KeyInputSelectedIndex >= 0
+        selectedName = adapter.GetStateName(KeyInputSelectedIndex)
+    endif
+
+    OptionKeyInputSelection = AddMenuOption("Saved Input", selectedName)
+
+    AddEmptyOption()
+    AddHeaderOption("Input Settings")
+
+    OptionKeyInputName = AddInputOption("Input Name", KeyInputEditorName)
+
+    OptionKeyInputPrimary = AddKeyMapOption("Primary Key", KeyInputEditorPrimary)
+
+    OptionKeyInputSecondary = AddKeyMapOption("Secondary Key", KeyInputEditorSecondary)
+
+    OptionKeyInputClearSecondary = AddTextOption("Clear Secondary Key", "Clear")
+    String modeText = "Held"
+    if KeyInputEditorMode == 1
+        modeText = "Toggle"
+    endif
+    OptionKeyInputMode = AddMenuOption("Input Mode", modeText)
+    OptionKeyInputInvert = AddToggleOption("Invert Output", KeyInputEditorInvert)
+
+    OptionKeyInputEnabled = -1
+    OptionKeyInputDelete = -1
+
+    if KeyInputSelectedIndex >= 0
+        OptionKeyInputEnabled = AddToggleOption("Enabled", adapter.IsKeyInputEnabled(KeyInputSelectedIndex))
+    endif
+
+    AddEmptyOption()
+    AddHeaderOption("Configuration")
+
+    OptionKeyInputSave = AddTextOption("Save Input", "Save")
+
+    if KeyInputSelectedIndex >= 0
+        OptionKeyInputDelete = AddTextOption("Delete Input", "Delete")
+    endif
+
+
+
+EndFunction
+
+String[] Function GetKeyInputEditorOptions()
+
+    PSFKeyInputAdapter adapter = GetRuntimeKeyInputAdapter()
+
+    if adapter == None
+        String[] unavailable = new String[1]
+        unavailable[0] = "New Input"
+        return unavailable
+    endif
+
+    Int count = adapter.GetStateCount()
+    String[] options = Utility.CreateStringArray(count + 1)
+
+    options[0] = "New Input"
+
+    Int i = 0
+
+    while i < count
+        options[i + 1] = adapter.GetStateName(i)
+        i += 1
+    endwhile
+
+    return options
+
+EndFunction
+
+Function LoadKeyInputEditor(Int aiIndex)
+
+    ClearKeyInputEditor()
+
+    PSFKeyInputAdapter adapter = GetRuntimeKeyInputAdapter()
+
+    if adapter == None
+        return
+    endif
+
+    if aiIndex < 0 || aiIndex >= adapter.GetStateCount()
+        return
+    endif
+
+    KeyInputSelectedIndex = aiIndex
+    KeyInputEditorName = adapter.GetStateName(aiIndex)
+    KeyInputEditorPrimary = adapter.GetPrimaryKey(aiIndex)
+    KeyInputEditorSecondary = adapter.GetSecondaryKey(aiIndex)
+    KeyInputEditorMode = adapter.GetKeyInputMode(aiIndex)
+    KeyInputEditorInvert = adapter.IsKeyInputInverted(aiIndex)
+
+EndFunction
+
+Function HandleKeyInputSelect(Int aiOption)
+
+    PSFKeyInputAdapter adapter = GetRuntimeKeyInputAdapter()
+
+    if adapter == None
+        return
+    endif
+
+    if !adapter.IsKeyConfigurationReady()
+        return
+    endif
+
+    if aiOption == OptionKeyInputInvert
+        KeyInputEditorInvert = !KeyInputEditorInvert
+        SetToggleOptionValue(aiOption, KeyInputEditorInvert)
+    elseif aiOption == OptionKeyInputClearSecondary
+
+        KeyInputEditorSecondary = -1
+        ForcePageReset()
+
+    elseif aiOption == OptionKeyInputSave
+
+        if !adapter.ValidateKeyInput(KeyInputEditorName, KeyInputEditorPrimary, KeyInputEditorSecondary)
+            ShowMessage("Enter a valid name and key assignment.", False)
+            return
+        endif
+
+        Bool success = False
+
+        if KeyInputSelectedIndex < 0
+
+            Int createdID = adapter.CreateKeyInput(KeyInputEditorName, KeyInputEditorPrimary, KeyInputEditorSecondary, KeyInputEditorMode, KeyInputEditorInvert)
+
+            if createdID > 0
+                success = True
+                KeyInputSelectedIndex = adapter.GetStateCount() - 1
+            endif
+
+        else
+
+            success = adapter.UpdateKeyInput(KeyInputSelectedIndex, KeyInputEditorName, KeyInputEditorPrimary, KeyInputEditorSecondary, KeyInputEditorMode, KeyInputEditorInvert)
+
+        endif
+
+        if success
+            ShowMessage("Key Input saved.", False)
+        else
+            ShowMessage("Unable to save Key Input.", False)
+        endif
+
+        ForcePageReset()
+
+    elseif aiOption == OptionKeyInputEnabled && KeyInputSelectedIndex >= 0
+
+        Bool enabled = !adapter.IsKeyInputEnabled(KeyInputSelectedIndex)
+
+        if adapter.SetKeyInputEnabled(KeyInputSelectedIndex, enabled)
+            ForcePageReset()
+        else
+            ShowMessage("Unable to change enabled status.", False)
+        endif
+
+    elseif aiOption == OptionKeyInputDelete && KeyInputSelectedIndex >= 0
+
+        if ShowMessage("Delete this Key Input? Existing rules may reference it.")
+
+            if adapter.DeleteKeyInput(KeyInputSelectedIndex)
+                ClearKeyInputEditor()
+                ForcePageReset()
+            else
+                ShowMessage("Unable to delete Key Input.", False)
+            endif
+
+        endif
+
+    endif
+
+EndFunction
+
+
+Function EnsureRuleNameOptionArrays()
+
+    if BooleanRuleNameOptions.Length != 64
+        BooleanRuleNameOptions = new Int[64]
+    endif
+
+    if NumericRuleNameOptions.Length != 64
+        NumericRuleNameOptions = new Int[64]
+    endif
+
 EndFunction

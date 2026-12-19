@@ -70,6 +70,9 @@ Int Property OP_LESS_EQUAL = 3 AutoReadOnly
 Int Property OP_EQUAL = 4 AutoReadOnly
 
 Int Property OP_NOT_EQUAL = 5 AutoReadOnly
+Int Property OP_VALUE_INCREASED = 6 AutoReadOnly
+Int Property OP_VALUE_DECREASED = 7 AutoReadOnly
+Int Property OP_VALUE_CHANGED = 8 AutoReadOnly
 
 
 ;==============================================================================
@@ -105,6 +108,9 @@ Int[] _booleanActionIDs
 Bool[] _booleanEnabled
 
 String[] _booleanMessages
+String[] _booleanRuleNames
+Bool[] _booleanDebugNotification
+Bool[] _booleanHUDNotification
 
 Int[] _booleanExecutionModes
 
@@ -140,6 +146,9 @@ Int[] _numericActionIDs
 Bool[] _numericEnabled
 
 String[] _numericMessages
+String[] _numericRuleNames
+Bool[] _numericDebugNotification
+Bool[] _numericHUDNotification
 
 Int[] _numericExecutionModes
 
@@ -177,6 +186,7 @@ Int _globalLiveRevision = 0
 Int _globalLiveBaseNextID = 0
 Bool _globalLiveDirty = False
 Int _globalLiveRefreshSerial = 0
+Int _runtimeActivationRevision = 0
 
 ; 146.2C: save-local package membership. Zero means standalone.
 String[] _managedPackageNames
@@ -210,6 +220,9 @@ Function Initialize()
     _booleanEnabled = new Bool[64]
 
     _booleanMessages = new String[64]
+    _booleanRuleNames = new String[64]
+    _booleanDebugNotification = new Bool[64]
+    _booleanHUDNotification = new Bool[64]
 
     _booleanExecutionModes = new Int[64]
 
@@ -243,6 +256,9 @@ Function Initialize()
     _numericEnabled = new Bool[64]
 
     _numericMessages = new String[64]
+    _numericRuleNames = new String[64]
+    _numericDebugNotification = new Bool[64]
+    _numericHUDNotification = new Bool[64]
 
     _numericExecutionModes = new Int[64]
 
@@ -389,17 +405,21 @@ EndFunction
 ;==============================================================================
 
 Int Function AddBooleanInstruction(String asNamespace, Bool abRequired, Int aiActionID)
+    PSFLogging.WriteLog(8, "[RULE CREATE DIAG] Checking database edit permission")
     If !CanEditGlobalDefinitions()
         Return -1
     EndIf
+    PSFLogging.WriteLog(8, "[RULE CREATE DIAG] Edit permitted. NextRuleID=" + _nextRuleID)
     If _nextRuleID >= 2147483646
         Return -1
     EndIf
     Int queueMutationTicket = PSFAPIExecutionManager.BeginRuleActionMutation()
+    PSFLogging.WriteLog(8, "[RULE CREATE DIAG] Mutation ticket=" + queueMutationTicket)
     If queueMutationTicket <= 0
         Return -1
     EndIf
     Int queueMutationResult = AddBooleanInstructionH9B2Core(asNamespace, abRequired, aiActionID)
+    PSFLogging.WriteLog(8, "[RULE CREATE DIAG] Core result=" + queueMutationResult)
     If queueMutationResult >= 0
         MarkGlobalDefinitionsDirty()
     EndIf
@@ -436,7 +456,12 @@ Int Function AddBooleanInstructionH9B2Core(String asNamespace, Bool abRequired, 
 
     _booleanEnabled[index] = True
 
+    EnsureNotificationArrays()
+    EnsureRuleNameArrays()
     _booleanMessages[index] = ""
+    _booleanRuleNames[index] = ""
+    _booleanDebugNotification[index] = False
+    _booleanHUDNotification[index] = False
 
     _booleanExecutionModes[index] = EXECUTION_ONCE
 
@@ -530,7 +555,12 @@ Int Function AddBooleanAPIInstructionH9B2Core(String asScriptName, String asFunc
 
     _booleanEnabled[index] = True
 
+    EnsureNotificationArrays()
+    EnsureRuleNameArrays()
     _booleanMessages[index] = ""
+    _booleanRuleNames[index] = ""
+    _booleanDebugNotification[index] = False
+    _booleanHUDNotification[index] = False
 
     _booleanExecutionModes[index] = EXECUTION_ONCE
 
@@ -592,6 +622,12 @@ EndFunction
 Int Function AddNumericInstructionH9B2Core(String asNamespace, Int aiOperator, Float afThreshold, Int aiActionID)
 
     EnsureInitialized()
+    if aiOperator < 0 || aiOperator > 8
+        return -1
+    endif
+    if aiOperator >= 6
+        afThreshold = 0.0
+    endif
 
 
     if _numericInstructionCount >= 64
@@ -618,7 +654,12 @@ Int Function AddNumericInstructionH9B2Core(String asNamespace, Int aiOperator, F
 
     _numericEnabled[index] = True
 
+    EnsureNotificationArrays()
+    EnsureRuleNameArrays()
     _numericMessages[index] = ""
+    _numericRuleNames[index] = ""
+    _numericDebugNotification[index] = False
+    _numericHUDNotification[index] = False
 
     _numericExecutionModes[index] = EXECUTION_ONCE
 
@@ -682,6 +723,10 @@ EndFunction
 Int Function AddNumericAPIInstructionH9B2Core(String asScriptName, String asFunctionName, Int aiOperator, Float afThreshold, Int aiActionID)
 
     EnsureInitialized()
+    ; Legacy direct API rules have no state transitions.
+    if aiOperator < 0 || aiOperator > 5
+        return -1
+    endif
 
 
     if _numericInstructionCount >= 64
@@ -708,7 +753,12 @@ Int Function AddNumericAPIInstructionH9B2Core(String asScriptName, String asFunc
 
     _numericEnabled[index] = True
 
+    EnsureNotificationArrays()
+    EnsureRuleNameArrays()
     _numericMessages[index] = ""
+    _numericRuleNames[index] = ""
+    _numericDebugNotification[index] = False
+    _numericHUDNotification[index] = False
 
     _numericExecutionModes[index] = EXECUTION_ONCE
 
@@ -1208,7 +1258,10 @@ Bool Function SetBooleanInstructionEnabledByIndexH9B2Core(Int aiIndex, Bool abEn
     endif
 
 
-    _booleanEnabled[aiIndex] = abEnabled
+    if _booleanEnabled[aiIndex] != abEnabled
+        _booleanEnabled[aiIndex] = abEnabled
+        _runtimeActivationRevision += 1
+    endif
 
     return True
 
@@ -1796,7 +1849,10 @@ Bool Function SetNumericInstructionEnabledByIndexH9B2Core(Int aiIndex, Bool abEn
     endif
 
 
-    _numericEnabled[aiIndex] = abEnabled
+    if _numericEnabled[aiIndex] != abEnabled
+        _numericEnabled[aiIndex] = abEnabled
+        _runtimeActivationRevision += 1
+    endif
 
     return True
 
@@ -1833,13 +1889,21 @@ Bool Function SetNumericInstructionOperatorH9B2Core(Int aiIndex, Int aiOperator)
     endif
 
 
-    if aiOperator < OP_GREATER_THAN || aiOperator > OP_NOT_EQUAL
+    if aiOperator < 0 || aiOperator > 8
 
         return False
 
     endif
 
 
+    if aiOperator >= 6
+        if _numericSourceTypes[aiIndex] != SOURCE_ADAPTER
+            return False
+        endif
+        _numericExecutionModes[aiIndex] = EXECUTION_ONCE
+        _numericExecutionIntervals[aiIndex] = 0.0
+        _numericThresholds[aiIndex] = 0.0
+    endif
     _numericOperators[aiIndex] = aiOperator
 
     return True
@@ -1877,6 +1941,9 @@ Bool Function SetNumericInstructionThresholdH9B2Core(Int aiIndex, Float afThresh
     endif
 
 
+    if _numericOperators[aiIndex] >= 6
+        return False
+    endif
     _numericThresholds[aiIndex] = afThreshold
 
     return True
@@ -1958,6 +2025,9 @@ Bool Function SetNumericInstructionExecutionModeH9B2Core(Int aiIndex, Int aiMode
     endif
 
 
+    if _numericOperators[aiIndex] >= 6 && aiMode != EXECUTION_ONCE
+        return False
+    endif
     _numericExecutionModes[aiIndex] = aiMode
 
 
@@ -2005,7 +2075,7 @@ Bool Function SetNumericInstructionExecutionIntervalH9B2Core(Int aiIndex, Float 
     endif
 
 
-    if afInterval <= 0.0
+    if _numericOperators[aiIndex] >= 6 || afInterval <= 0.0
 
         return False
 
@@ -2073,7 +2143,12 @@ Bool Function RemoveBooleanInstructionH9B2Core(Int aiIndex)
 
         _booleanEnabled[i] = _booleanEnabled[i + 1]
 
+        EnsureNotificationArrays()
+        EnsureRuleNameArrays()
         _booleanMessages[i] = _booleanMessages[i + 1]
+        _booleanRuleNames[i] = _booleanRuleNames[i + 1]
+        _booleanDebugNotification[i] = _booleanDebugNotification[i + 1]
+        _booleanHUDNotification[i] = _booleanHUDNotification[i + 1]
 
         _booleanExecutionModes[i] = _booleanExecutionModes[i + 1]
 
@@ -2108,7 +2183,12 @@ Bool Function RemoveBooleanInstructionH9B2Core(Int aiIndex)
 
     _booleanEnabled[lastIndex] = False
 
+    EnsureNotificationArrays()
+    EnsureRuleNameArrays()
     _booleanMessages[lastIndex] = ""
+    _booleanRuleNames[lastIndex] = ""
+    _booleanDebugNotification[lastIndex] = False
+    _booleanHUDNotification[lastIndex] = False
 
     _booleanExecutionModes[lastIndex] = EXECUTION_ONCE
 
@@ -2193,7 +2273,12 @@ Bool Function RemoveNumericInstructionH9B2Core(Int aiIndex)
 
         _numericEnabled[i] = _numericEnabled[i + 1]
 
+        EnsureNotificationArrays()
+        EnsureRuleNameArrays()
         _numericMessages[i] = _numericMessages[i + 1]
+        _numericRuleNames[i] = _numericRuleNames[i + 1]
+        _numericDebugNotification[i] = _numericDebugNotification[i + 1]
+        _numericHUDNotification[i] = _numericHUDNotification[i + 1]
 
         _numericExecutionModes[i] = _numericExecutionModes[i + 1]
 
@@ -2230,7 +2315,12 @@ Bool Function RemoveNumericInstructionH9B2Core(Int aiIndex)
 
     _numericEnabled[lastIndex] = False
 
+    EnsureNotificationArrays()
+    EnsureRuleNameArrays()
     _numericMessages[lastIndex] = ""
+    _numericRuleNames[lastIndex] = ""
+    _numericDebugNotification[lastIndex] = False
+    _numericHUDNotification[lastIndex] = False
 
     _numericExecutionModes[lastIndex] = EXECUTION_ONCE
 
@@ -2365,7 +2455,12 @@ Int Function ImportBooleanAdapterRuleH9B2Core( \
 
     _booleanEnabled[index] = abEnabled
 
+    EnsureNotificationArrays()
+    EnsureRuleNameArrays()
     _booleanMessages[index] = asMessage
+    _booleanRuleNames[index] = asMessage
+    _booleanDebugNotification[index] = False
+    _booleanHUDNotification[index] = False
 
     _booleanExecutionModes[index] = aiExecutionMode
 
@@ -2507,7 +2602,12 @@ Int Function ImportBooleanAPIRuleH9B2Core( \
 
     _booleanEnabled[index] = abEnabled
 
+    EnsureNotificationArrays()
+    EnsureRuleNameArrays()
     _booleanMessages[index] = asMessage
+    _booleanRuleNames[index] = asMessage
+    _booleanDebugNotification[index] = False
+    _booleanHUDNotification[index] = False
 
     _booleanExecutionModes[index] = aiExecutionMode
 
@@ -2593,7 +2693,7 @@ Int Function ImportNumericAdapterRuleH9B2Core( \
     endif
 
 
-    if aiOperator < OP_GREATER_THAN || aiOperator > OP_NOT_EQUAL
+    if aiOperator < 0 || aiOperator > 8
 
         Debug.Trace("[PSF] Import ERROR: Invalid Numeric Adapter operator.")
 
@@ -2601,6 +2701,10 @@ Int Function ImportNumericAdapterRuleH9B2Core( \
 
     endif
 
+
+    if aiOperator >= 6 && aiExecutionMode != EXECUTION_ONCE
+        return -1
+    endif
 
     if aiExecutionMode < EXECUTION_ONCE || aiExecutionMode > EXECUTION_RECURRING
 
@@ -2649,7 +2753,12 @@ Int Function ImportNumericAdapterRuleH9B2Core( \
 
     _numericEnabled[index] = abEnabled
 
+    EnsureNotificationArrays()
+    EnsureRuleNameArrays()
     _numericMessages[index] = asMessage
+    _numericRuleNames[index] = asMessage
+    _numericDebugNotification[index] = False
+    _numericHUDNotification[index] = False
 
     _numericExecutionModes[index] = aiExecutionMode
 
@@ -2803,7 +2912,12 @@ Int Function ImportNumericAPIRuleH9B2Core( \
 
     _numericEnabled[index] = abEnabled
 
+    EnsureNotificationArrays()
+    EnsureRuleNameArrays()
     _numericMessages[index] = asMessage
+    _numericRuleNames[index] = asMessage
+    _numericDebugNotification[index] = False
+    _numericHUDNotification[index] = False
 
     _numericExecutionModes[index] = aiExecutionMode
 
@@ -3153,25 +3267,28 @@ EndFunction
 
 Bool Function DeleteManagedPackageD4Core(Int aiSlot)
     EnsureManagedPackages()
-    Int i = 0
     If GetManagedPackageName(aiSlot) == ""
         Return False
     EndIf
-    While i < _booleanInstructionCount
+    ; Outer DeleteManagedPackage holds the mutation ticket. Remove backwards
+    ; through the existing core removers to preserve surviving rule IDs/flags.
+    Int i = _booleanInstructionCount - 1
+    While i >= 0
         If _booleanPackageSlots[i] == aiSlot
-            _booleanPackageSlots[i] = 0
+            RemoveBooleanInstructionH9B2Core(i)
         EndIf
-        i += 1
+        i -= 1
     EndWhile
-    i = 0
-    While i < _numericInstructionCount
+    i = _numericInstructionCount - 1
+    While i >= 0
         If _numericPackageSlots[i] == aiSlot
-            _numericPackageSlots[i] = 0
+            RemoveNumericInstructionH9B2Core(i)
         EndIf
-        i += 1
+        i -= 1
     EndWhile
     _managedPackageNames[aiSlot - 1] = ""
-    Debug.Trace("[PSF PACKAGE] Deleted managed package Slot=" + aiSlot + " Rules retained")
+    _globalLiveRefreshSerial += 1
+    Debug.Trace("[PSF PACKAGE] Deleted managed package and member rules Slot=" + aiSlot)
     Return True
 EndFunction
 
@@ -3198,7 +3315,12 @@ Int Function BuildGlobalSeedBoolean(Int aiIndex)
     JMap.setInt(row, "id", _booleanRuleIDs[aiIndex])
     JMap.setStr(row, "namespace", _booleanNamespaces[aiIndex])
     JMap.setInt(row, "actionID", _booleanActionIDs[aiIndex])
+    EnsureNotificationArrays()
+    EnsureRuleNameArrays()
     JMap.setStr(row, "message", _booleanMessages[aiIndex])
+    JMap.setStr(row, "ruleName", _booleanRuleNames[aiIndex])
+    JMap.setInt(row, "debugNotification", _booleanDebugNotification[aiIndex] as Int)
+    JMap.setInt(row, "hudNotification", _booleanHUDNotification[aiIndex] as Int)
     JMap.setInt(row, "executionMode", _booleanExecutionModes[aiIndex])
     JMap.setFlt(row, "executionInterval", _booleanExecutionIntervals[aiIndex])
     JMap.setInt(row, "sourceType", _booleanSourceTypes[aiIndex])
@@ -3224,7 +3346,14 @@ Bool Function VerifyGlobalSeedBoolean(Int row, Int aiIndex)
     If !JMap.hasKey(row, "actionID") || JMap.getInt(row, "actionID") != _booleanActionIDs[aiIndex]
         Return False
     EndIf
-    If !JMap.hasKey(row, "message") || JMap.getStr(row, "message") != _booleanMessages[aiIndex]
+    EnsureNotificationArrays()
+    EnsureRuleNameArrays()
+    String expectedRuleName = JMap.getStr(row, "message")
+    If JMap.hasKey(row, "ruleName")
+        expectedRuleName = JMap.getStr(row, "ruleName")
+    EndIf
+
+    If expectedRuleName != _booleanRuleNames[aiIndex] || !JMap.hasKey(row, "message") || JMap.getStr(row, "message") != _booleanMessages[aiIndex] || JMap.getInt(row, "debugNotification") != (_booleanDebugNotification[aiIndex] as Int) || JMap.getInt(row, "hudNotification") != (_booleanHUDNotification[aiIndex] as Int)
         Return False
     EndIf
     If !JMap.hasKey(row, "executionMode") || JMap.getInt(row, "executionMode") != _booleanExecutionModes[aiIndex]
@@ -3262,7 +3391,12 @@ Int Function BuildGlobalSeedNumeric(Int aiIndex)
     JMap.setInt(row, "id", _numericRuleIDs[aiIndex])
     JMap.setStr(row, "namespace", _numericNamespaces[aiIndex])
     JMap.setInt(row, "actionID", _numericActionIDs[aiIndex])
+    EnsureNotificationArrays()
+    EnsureRuleNameArrays()
     JMap.setStr(row, "message", _numericMessages[aiIndex])
+    JMap.setStr(row, "ruleName", _numericRuleNames[aiIndex])
+    JMap.setInt(row, "debugNotification", _numericDebugNotification[aiIndex] as Int)
+    JMap.setInt(row, "hudNotification", _numericHUDNotification[aiIndex] as Int)
     JMap.setInt(row, "executionMode", _numericExecutionModes[aiIndex])
     JMap.setFlt(row, "executionInterval", _numericExecutionIntervals[aiIndex])
     JMap.setInt(row, "sourceType", _numericSourceTypes[aiIndex])
@@ -3289,7 +3423,14 @@ Bool Function VerifyGlobalSeedNumeric(Int row, Int aiIndex)
     If !JMap.hasKey(row, "actionID") || JMap.getInt(row, "actionID") != _numericActionIDs[aiIndex]
         Return False
     EndIf
-    If !JMap.hasKey(row, "message") || JMap.getStr(row, "message") != _numericMessages[aiIndex]
+    EnsureNotificationArrays()
+    EnsureRuleNameArrays()
+    String expectedRuleName = JMap.getStr(row, "message")
+    If JMap.hasKey(row, "ruleName")
+        expectedRuleName = JMap.getStr(row, "ruleName")
+    EndIf
+
+    If expectedRuleName != _numericRuleNames[aiIndex] || !JMap.hasKey(row, "message") || JMap.getStr(row, "message") != _numericMessages[aiIndex] || JMap.getInt(row, "debugNotification") != (_numericDebugNotification[aiIndex] as Int) || JMap.getInt(row, "hudNotification") != (_numericHUDNotification[aiIndex] as Int)
         Return False
     EndIf
     If !JMap.hasKey(row, "executionMode") || JMap.getInt(row, "executionMode") != _numericExecutionModes[aiIndex]
@@ -3478,7 +3619,10 @@ Bool Function GlobalSeedValidRow(Int row, Bool abNumeric, Int aiNextID, String[]
             Return False
         EndIf
         Int op = JMap.getInt(row, "operator")
-        If op < 0 || op > 5
+        If op < 0 || op > 8
+            Return False
+        EndIf
+        If op >= 6 && (sourceType != SOURCE_ADAPTER || mode != EXECUTION_ONCE)
             Return False
         EndIf
         If JMap.valueType(row, "threshold") != 3 && JMap.valueType(row, "threshold") != 2
@@ -3583,7 +3727,17 @@ Function RestoreGlobalSeedBooleanRow(Int row, Int aiIndex)
     _booleanRuleIDs[aiIndex] = JMap.getInt(row, "id")
     _booleanNamespaces[aiIndex] = JMap.getStr(row, "namespace")
     _booleanActionIDs[aiIndex] = JMap.getInt(row, "actionID")
+    EnsureNotificationArrays()
+    EnsureRuleNameArrays()
     _booleanMessages[aiIndex] = JMap.getStr(row, "message")
+
+    if JMap.hasKey(row, "ruleName")
+        _booleanRuleNames[aiIndex] = JMap.getStr(row, "ruleName")
+    else
+        _booleanRuleNames[aiIndex] = _booleanMessages[aiIndex]
+    endif
+    _booleanDebugNotification[aiIndex] = JMap.getInt(row, "debugNotification") != 0
+    _booleanHUDNotification[aiIndex] = JMap.getInt(row, "hudNotification") != 0
     _booleanExecutionModes[aiIndex] = JMap.getInt(row, "executionMode")
     _booleanExecutionIntervals[aiIndex] = JMap.getFlt(row, "executionInterval")
     _booleanSourceTypes[aiIndex] = JMap.getInt(row, "sourceType")
@@ -3600,7 +3754,17 @@ Function RestoreGlobalSeedNumericRow(Int row, Int aiIndex)
     _numericRuleIDs[aiIndex] = JMap.getInt(row, "id")
     _numericNamespaces[aiIndex] = JMap.getStr(row, "namespace")
     _numericActionIDs[aiIndex] = JMap.getInt(row, "actionID")
+    EnsureNotificationArrays()
+    EnsureRuleNameArrays()
     _numericMessages[aiIndex] = JMap.getStr(row, "message")
+
+    if JMap.hasKey(row, "ruleName")
+        _numericRuleNames[aiIndex] = JMap.getStr(row, "ruleName")
+    else
+        _numericRuleNames[aiIndex] = _numericMessages[aiIndex]
+    endif
+    _numericDebugNotification[aiIndex] = JMap.getInt(row, "debugNotification") != 0
+    _numericHUDNotification[aiIndex] = JMap.getInt(row, "hudNotification") != 0
     _numericExecutionModes[aiIndex] = JMap.getInt(row, "executionMode")
     _numericExecutionIntervals[aiIndex] = JMap.getFlt(row, "executionInterval")
     _numericSourceTypes[aiIndex] = JMap.getInt(row, "sourceType")
@@ -4168,6 +4332,7 @@ EndFunction
 Bool Function CanEditGlobalDefinitions()
     EnsureInitialized()
     String session = PSFAPIExecutionManager.GetRuntimeSessionID()
+    PSFLogging.WriteLog(8, "[RULE CREATE DIAG] Session=" + session + " Busy=" + _globalSeedBusySession + " RCAPI=" + _rcAPISession + " SeedChecked=" + _globalSeedCheckedSession + " SeedResult=" + _globalSeedSessionResult + " BooleanCount=" + _booleanInstructionCount)
     If session == "" || _globalSeedBusySession == session || _rcAPISession != session
         Return False
     EndIf
@@ -4277,7 +4442,31 @@ Bool Function RCBindServices(PSFServiceHub hub, PSFAPIAdapter adapter, String se
     Return True
 EndFunction
 PSFServiceHub Function RCGetHub()
-    Return _rcHub
+
+    if _rcHub != None
+        return _rcHub
+    endif
+
+    PSFLogging.WriteLog(6, "[PM HUB] Cached ServiceHub missing. Attempting recovery.")
+
+    PSFServiceHub hub = Game.GetFormFromFile(0x48AE, "PSF_Framework.esp") as PSFServiceHub
+
+    if hub == None
+        PSFLogging.WriteLog(6, "[PM HUB] Recovery failed: ServiceHub quest unavailable.")
+        return None
+    endif
+
+    if hub.GetMCMData() != Self
+        PSFLogging.WriteLog(6, "[PM HUB] Recovery refused: MCMData instance mismatch.")
+        return None
+    endif
+
+    _rcHub = hub
+
+    PSFLogging.WriteLog(6, "[PM HUB] ServiceHub recovered successfully.")
+
+    return _rcHub
+
 EndFunction
 PSFAPIAdapter Function RCGetAdapter()
     Return _rcAdapter
@@ -4286,35 +4475,64 @@ EndFunction
 ; Validate and append a complete, already remapped package as one rule mutation.
 ; Incoming IDs are never used, and new rules always start disabled.
 Int Function RCAppendPackage(String packageName, Int b, Int n)
-    If !CanEditGlobalDefinitions() || _globalLiveDatabaseID == "" || !JValue.isArray(b) || !JValue.isArray(n)
+    Return RCAppendOrReplacePackage(packageName, b, n, 0)
+EndFunction
+
+; replacementSlot is zero for new packages, otherwise the confirmed existing slot.
+Int Function RCAppendOrReplacePackage(String packageName, Int b, Int n, Int replacementSlot)
+    If !RCHasLiveDatabase() || !JValue.isArray(b) || !JValue.isArray(n)
         Return 0
     EndIf
+    Int ticket = PSFAPIExecutionManager.BeginRuleActionMutation()
+    If ticket <= 0
+        Return 0
+    EndIf
+    Int result = RCAppendOrReplacePackageCore(packageName, b, n, replacementSlot)
+    PSFAPIExecutionManager.EndRuleActionMutation(ticket)
+    Return result
+EndFunction
+
+Int Function RCAppendOrReplacePackageCore(String packageName, Int b, Int n, Int replacementSlot)
     Int bc = JArray.count(b)
     Int nc = JArray.count(n)
-    If bc + nc <= 0 || _booleanInstructionCount + bc > 64 || _numericInstructionCount + nc > 64 || _nextRuleID > 2147483646 - bc - nc
+    If bc + nc <= 0 || _nextRuleID > 2147483646 - bc - nc || packageName == "" || replacementSlot < 0 || replacementSlot > 32
         Return 0
     EndIf
     Int slot = 0
     Int i = 1
     While i <= 32
         If GetManagedPackageName(i) == packageName
-            Return 0
-        ElseIf slot == 0 && GetManagedPackageName(i) == ""
+            If i != replacementSlot
+                Return 0
+            EndIf
+            slot = i
+        ElseIf replacementSlot == 0 && slot == 0 && GetManagedPackageName(i) == ""
             slot = i
         EndIf
         i += 1
     EndWhile
-    If slot == 0 || packageName == ""
+    If slot == 0 || (replacementSlot > 0 && slot != replacementSlot)
         Return 0
     EndIf
     Int root = BuildGlobalDefinitionRoot()
     Int rb = JMap.getObj(root, "booleanRules")
     Int rn = JMap.getObj(root, "numericRules")
     Int packages = JMap.getObj(root, "packages")
-    Int p = JMap.object()
-    JMap.setStr(p, "name", packageName)
-    JMap.setInt(p, "slot", slot)
-    JArray.addObj(packages, p)
+    ; Modify only a candidate snapshot. The live package is untouched until
+    ; the complete remapped replacement passes database validation.
+    If replacementSlot > 0
+        RCRemovePackageRows(rb, replacementSlot)
+        RCRemovePackageRows(rn, replacementSlot)
+    Else
+        Int p = JMap.object()
+        JMap.setStr(p, "name", packageName)
+        JMap.setInt(p, "slot", slot)
+        JArray.addObj(packages, p)
+    EndIf
+    If JArray.count(rb) + bc > 64 || JArray.count(rn) + nc > 64
+        JValue.release(root)
+        Return 0
+    EndIf
     Int nextID = _nextRuleID
     Int row = 0
     i = 0
@@ -4340,29 +4558,43 @@ Int Function RCAppendPackage(String packageName, Int b, Int n)
         JValue.release(root)
         Return 0
     EndIf
-    Int ticket = PSFAPIExecutionManager.BeginRuleActionMutation()
-    If ticket <= 0
-        JValue.release(root)
-        Return 0
-    EndIf
+    ; Preserve activation only for surviving IDs. Replacement/new IDs are
+    ; deliberately not found in the old arrays and start disabled.
     Bool[] keepB = new Bool[64]
     Bool[] keepN = new Bool[64]
+    Int oldIndex = -1
     i = 0
-    While i < _booleanInstructionCount
-        keepB[i] = _booleanEnabled[i]
+    While i < JArray.count(rb)
+        oldIndex = FindBooleanRuleIndexByID(JMap.getInt(JArray.getObj(rb, i), "id"))
+        If oldIndex >= 0
+            keepB[i] = _booleanEnabled[oldIndex]
+        EndIf
         i += 1
     EndWhile
     i = 0
-    While i < _numericInstructionCount
-        keepN[i] = _numericEnabled[i]
+    While i < JArray.count(rn)
+        oldIndex = FindNumericRuleIndexByID(JMap.getInt(JArray.getObj(rn, i), "id"))
+        If oldIndex >= 0
+            keepN[i] = _numericEnabled[oldIndex]
+        EndIf
         i += 1
     EndWhile
     ApplyGlobalLiveRoot(root, packageNames, keepB, keepN)
     MarkGlobalDefinitionsDirty()
-    PSFAPIExecutionManager.EndRuleActionMutation(ticket)
+    _globalLiveRefreshSerial += 1
     JValue.release(root)
-    Debug.Trace("[ARGUS RC] Appended package " + packageName + " B=" + bc + " N=" + nc)
+    Debug.Trace("[ARGUS RC] Stored package " + packageName + " B=" + bc + " N=" + nc + " ReplacedSlot=" + replacementSlot)
     Return slot
+EndFunction
+
+Function RCRemovePackageRows(Int rows, Int slot)
+    Int i = JArray.count(rows) - 1
+    While i >= 0
+        If JMap.getInt(JArray.getObj(rows, i), "packageSlot") == slot
+            JArray.eraseIndex(rows, i)
+        EndIf
+        i -= 1
+    EndWhile
 EndFunction
 
 Bool Function RCHasLiveDatabase()
@@ -4425,4 +4657,417 @@ EndFunction
 
 Function RCActivationChanged()
     _globalLiveRefreshSerial += 1
+EndFunction
+
+
+;==============================================================================
+; STANDALONE PORTABLE RULE IMPORT
+;==============================================================================
+
+Int Function RCStoreStandaloneRule(Int row, Bool numeric, Int replaceID, Bool replaceNumeric, Bool enabled)
+    If !RCHasLiveDatabase() || !JValue.isMap(row) || replaceID < -1
+        Return -1
+    EndIf
+    Int ticket = PSFAPIExecutionManager.BeginRuleActionMutation()
+    If ticket <= 0
+        Return -1
+    EndIf
+    Int result = RCStoreStandaloneRuleCore(row, numeric, replaceID, replaceNumeric, enabled)
+    PSFAPIExecutionManager.EndRuleActionMutation(ticket)
+    Return result
+EndFunction
+
+
+; Standalone importer uses the already assigned package manager reference.
+PSFRulePackageManager _standalonePackageManager
+
+Function RCBindStandalonePackageManager(PSFRulePackageManager manager)
+    _standalonePackageManager = manager
+EndFunction
+
+PSFRulePackageManager Function RCGetStandalonePackageManager()
+    Return _standalonePackageManager
+EndFunction
+
+
+Int Function RCStoreStandaloneRuleCore(Int row, Bool numeric, Int replaceID, Bool replaceNumeric, Bool enabled)
+    If !RCHasLiveDatabase() || _nextRuleID >= 2147483646
+        Return -1
+    EndIf
+    Int replaceIndex = -1
+    If replaceID >= 0
+        If replaceNumeric
+            replaceIndex = FindNumericRuleIndexByID(replaceID)
+            If replaceIndex < 0 || GetNumericInstructionMessage(replaceIndex) != JMap.getStr(row, "message")
+                Return -1
+            EndIf
+        Else
+            replaceIndex = FindBooleanRuleIndexByID(replaceID)
+            If replaceIndex < 0 || GetBooleanInstructionMessage(replaceIndex) != JMap.getStr(row, "message")
+                Return -1
+            EndIf
+        EndIf
+    EndIf
+    Int count = _booleanInstructionCount
+    If numeric
+        count = _numericInstructionCount
+    EndIf
+    If count >= 64 && (replaceIndex < 0 || replaceNumeric != numeric)
+        Return -1
+    EndIf
+    Int root = BuildGlobalDefinitionRoot()
+    Int rb = JMap.getObj(root, "booleanRules")
+    Int rn = JMap.getObj(root, "numericRules")
+    Int rows = rb
+    If numeric
+        rows = rn
+    EndIf
+    Int newID = _nextRuleID
+    Int importedRow = JValue.deepCopy(row)
+    JMap.setInt(importedRow, "id", newID)
+    JMap.setInt(importedRow, "packageSlot", 0)
+    If replaceIndex >= 0 && replaceNumeric == numeric
+        JArray.setObj(rows, replaceIndex, importedRow)
+    Else
+        If replaceIndex >= 0
+            If replaceNumeric
+                JArray.eraseIndex(rn, replaceIndex)
+            Else
+                JArray.eraseIndex(rb, replaceIndex)
+            EndIf
+        EndIf
+        JArray.addObj(rows, importedRow)
+    EndIf
+    JMap.setInt(root, "nextRuleID", newID + 1)
+    String[] packageNames = new String[32]
+    If !GlobalSeedValidateForRestore(root, packageNames)
+        JValue.release(root)
+        Return -1
+    EndIf
+    Bool[] keepB = new Bool[64]
+    Bool[] keepN = new Bool[64]
+    Int i = 0
+    Int idValue = 0
+    Int oldIndex = 0
+    While i < JArray.count(rb)
+        idValue = JMap.getInt(JArray.getObj(rb, i), "id")
+        If idValue == newID
+            keepB[i] = enabled
+        Else
+            oldIndex = FindBooleanRuleIndexByID(idValue)
+            If oldIndex >= 0
+                keepB[i] = _booleanEnabled[oldIndex]
+            EndIf
+        EndIf
+        i += 1
+    EndWhile
+    i = 0
+    While i < JArray.count(rn)
+        idValue = JMap.getInt(JArray.getObj(rn, i), "id")
+        If idValue == newID
+            keepN[i] = enabled
+        Else
+            oldIndex = FindNumericRuleIndexByID(idValue)
+            If oldIndex >= 0
+                keepN[i] = _numericEnabled[oldIndex]
+            EndIf
+        EndIf
+        i += 1
+    EndWhile
+    ApplyGlobalLiveRoot(root, packageNames, keepB, keepN)
+    MarkGlobalDefinitionsDirty()
+    JValue.release(root)
+    Debug.Trace("[ARGUS IMPORT] Standalone rule stored. ID=" + newID)
+    Return newID
+EndFunction
+
+
+Int Function GetRuntimeActivationRevision()
+    Return _runtimeActivationRevision
+EndFunction
+
+Bool Function GetBooleanInstructionDebugNotification(Int aiIndex)
+    EnsureInitialized()
+    EnsureNotificationArrays()
+
+    if aiIndex < 0 || aiIndex >= _booleanInstructionCount
+        return False
+    endif
+
+    return _booleanDebugNotification[aiIndex]
+EndFunction
+
+Bool Function SetBooleanInstructionDebugNotification(Int aiIndex, Bool abEnabled)
+
+    if !CanEditGlobalDefinitions()
+        return False
+    endif
+
+    EnsureInitialized()
+    EnsureNotificationArrays()
+
+    if aiIndex < 0 || aiIndex >= _booleanInstructionCount
+        return False
+    endif
+
+    Int queueMutationTicket = PSFAPIExecutionManager.BeginRuleActionMutation()
+
+    if queueMutationTicket <= 0
+        return False
+    endif
+
+    _booleanDebugNotification[aiIndex] = abEnabled
+
+    MarkGlobalDefinitionsDirty()
+
+    PSFAPIExecutionManager.EndRuleActionMutation(queueMutationTicket)
+
+    return True
+EndFunction
+
+Bool Function GetBooleanInstructionHUDNotification(Int aiIndex)
+    EnsureInitialized()
+    EnsureNotificationArrays()
+
+    if aiIndex < 0 || aiIndex >= _booleanInstructionCount
+        return False
+    endif
+
+    return _booleanHUDNotification[aiIndex]
+EndFunction
+
+Bool Function SetBooleanInstructionHUDNotification(Int aiIndex, Bool abEnabled)
+
+    if !CanEditGlobalDefinitions()
+        return False
+    endif
+
+    EnsureInitialized()
+    EnsureNotificationArrays()
+
+    if aiIndex < 0 || aiIndex >= _booleanInstructionCount
+        return False
+    endif
+
+    Int queueMutationTicket = PSFAPIExecutionManager.BeginRuleActionMutation()
+
+    if queueMutationTicket <= 0
+        return False
+    endif
+
+    _booleanHUDNotification[aiIndex] = abEnabled
+
+    MarkGlobalDefinitionsDirty()
+
+    PSFAPIExecutionManager.EndRuleActionMutation(queueMutationTicket)
+
+    return True
+EndFunction
+
+Bool Function GetNumericInstructionDebugNotification(Int aiIndex)
+    EnsureInitialized()
+    EnsureNotificationArrays()
+
+    if aiIndex < 0 || aiIndex >= _numericInstructionCount
+        return False
+    endif
+
+    return _numericDebugNotification[aiIndex]
+EndFunction
+
+Bool Function SetNumericInstructionDebugNotification(Int aiIndex, Bool abEnabled)
+
+    if !CanEditGlobalDefinitions()
+        return False
+    endif
+
+    EnsureInitialized()
+    EnsureNotificationArrays()
+
+    if aiIndex < 0 || aiIndex >= _numericInstructionCount
+        return False
+    endif
+
+    Int queueMutationTicket = PSFAPIExecutionManager.BeginRuleActionMutation()
+
+    if queueMutationTicket <= 0
+        return False
+    endif
+
+    _numericDebugNotification[aiIndex] = abEnabled
+
+    MarkGlobalDefinitionsDirty()
+
+    PSFAPIExecutionManager.EndRuleActionMutation(queueMutationTicket)
+
+    return True
+EndFunction
+
+Bool Function GetNumericInstructionHUDNotification(Int aiIndex)
+    EnsureInitialized()
+    EnsureNotificationArrays()
+
+    if aiIndex < 0 || aiIndex >= _numericInstructionCount
+        return False
+    endif
+
+    return _numericHUDNotification[aiIndex]
+EndFunction
+
+Bool Function SetNumericInstructionHUDNotification(Int aiIndex, Bool abEnabled)
+
+    if !CanEditGlobalDefinitions()
+        return False
+    endif
+
+    EnsureInitialized()
+    EnsureNotificationArrays()
+
+    if aiIndex < 0 || aiIndex >= _numericInstructionCount
+        return False
+    endif
+
+    Int queueMutationTicket = PSFAPIExecutionManager.BeginRuleActionMutation()
+
+    if queueMutationTicket <= 0
+        return False
+    endif
+
+    _numericHUDNotification[aiIndex] = abEnabled
+
+    MarkGlobalDefinitionsDirty()
+
+    PSFAPIExecutionManager.EndRuleActionMutation(queueMutationTicket)
+
+    return True
+EndFunction
+
+Function EnsureNotificationArrays()
+
+    if _booleanDebugNotification.Length != 64
+        _booleanDebugNotification = new Bool[64]
+    endif
+
+    if _booleanHUDNotification.Length != 64
+        _booleanHUDNotification = new Bool[64]
+    endif
+
+    if _numericDebugNotification.Length != 64
+        _numericDebugNotification = new Bool[64]
+    endif
+
+    if _numericHUDNotification.Length != 64
+        _numericHUDNotification = new Bool[64]
+    endif
+
+EndFunction
+
+String Function GetBooleanInstructionRuleName(Int aiIndex)
+
+    EnsureInitialized()
+    EnsureRuleNameArrays()
+
+    if aiIndex < 0 || aiIndex >= _booleanInstructionCount
+        return ""
+    endif
+
+    return _booleanRuleNames[aiIndex]
+
+EndFunction
+
+Bool Function SetBooleanInstructionRuleName(Int aiIndex, String asName)
+
+    if !CanEditGlobalDefinitions()
+        return False
+    endif
+
+    EnsureInitialized()
+    EnsureRuleNameArrays()
+
+    if aiIndex < 0 || aiIndex >= _booleanInstructionCount
+        return False
+    endif
+
+    Int queueMutationTicket = PSFAPIExecutionManager.BeginRuleActionMutation()
+
+    if queueMutationTicket <= 0
+        return False
+    endif
+
+    _booleanRuleNames[aiIndex] = asName
+
+    MarkGlobalDefinitionsDirty()
+
+    PSFAPIExecutionManager.EndRuleActionMutation(queueMutationTicket)
+
+    return True
+
+EndFunction
+
+String Function GetNumericInstructionRuleName(Int aiIndex)
+
+    EnsureInitialized()
+    EnsureRuleNameArrays()
+
+    if aiIndex < 0 || aiIndex >= _numericInstructionCount
+        return ""
+    endif
+
+    return _numericRuleNames[aiIndex]
+
+EndFunction
+
+Bool Function SetNumericInstructionRuleName(Int aiIndex, String asName)
+
+    if !CanEditGlobalDefinitions()
+        return False
+    endif
+
+    EnsureInitialized()
+    EnsureRuleNameArrays()
+
+    if aiIndex < 0 || aiIndex >= _numericInstructionCount
+        return False
+    endif
+
+    Int queueMutationTicket = PSFAPIExecutionManager.BeginRuleActionMutation()
+
+    if queueMutationTicket <= 0
+        return False
+    endif
+
+    _numericRuleNames[aiIndex] = asName
+
+    MarkGlobalDefinitionsDirty()
+
+    PSFAPIExecutionManager.EndRuleActionMutation(queueMutationTicket)
+
+    return True
+
+EndFunction
+
+Function EnsureRuleNameArrays()
+
+    if _booleanRuleNames.Length != 64
+        _booleanRuleNames = new String[64]
+
+        Int b = 0
+
+        while b < _booleanInstructionCount
+            _booleanRuleNames[b] = _booleanMessages[b]
+            b += 1
+        endwhile
+    endif
+
+    if _numericRuleNames.Length != 64
+        _numericRuleNames = new String[64]
+
+        Int n = 0
+
+        while n < _numericInstructionCount
+            _numericRuleNames[n] = _numericMessages[n]
+            n += 1
+        endwhile
+    endif
+
 EndFunction

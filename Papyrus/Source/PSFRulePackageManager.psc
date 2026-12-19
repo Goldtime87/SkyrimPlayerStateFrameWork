@@ -3176,6 +3176,7 @@ Bool Function RCValidateEntry(Int entry, Bool abIsAction)
     If idValue < 1 || idValue >= 2147483646
         Return RCExportReject("Invalid API configuration ID: " + idValue)
     EndIf
+    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Entry validation: " + JMap.getStr(entry, "script") + "." + JMap.getStr(entry, "function") + " action=" + abIsAction)
     If abIsAction
         If !actions.ValidateActionEntry(entry, idValue + 1)
             Return RCExportReject("Saved API action definition failed validation. ID=" + idValue)
@@ -3189,11 +3190,15 @@ Bool Function RCValidateEntry(Int entry, Bool abIsAction)
     If !meta.IsReady()
         Return RCExportReject("API catalogue is not ready.")
     EndIf
+    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] FindScript start: " + sTargetScript)
     Int targetScriptObject = meta.FindScript(sTargetScript)
+    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] FindScript returned=" + targetScriptObject)
     If targetScriptObject <= 0
         Return RCExportReject("API script not found: " + sTargetScript)
     EndIf
+    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] FindFunction start: " + functionName)
     Int fn = meta.FindFunction(targetScriptObject, functionName)
+    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] FindFunction returned=" + fn)
     If fn <= 0
         Return RCExportReject("API function not found: " + sTargetScript + "." + functionName)
     EndIf
@@ -3204,9 +3209,15 @@ Bool Function RCValidateEntry(Int entry, Bool abIsAction)
     If returnKind != JMap.getStr(entry, "returnType")
         Return RCExportReject("API return type mismatch: " + returnKind + " vs " + JMap.getStr(entry, "returnType"))
     EndIf
-    If !abIsAction && !meta.IsRuntimeAPIApproved(sTargetScript, functionName)
-        Return RCExportReject("API input not approved for runtime monitoring: " + functionName)
+    If !abIsAction
+        PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Eligibility check started")
+        String eligibilityError = meta.GetRuntimeAPIEligibilityError(sTargetScript, fn)
+        PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Eligibility result=" + eligibilityError)
+        If eligibilityError != ""
+            Return RCExportReject("API input not supported: " + sTargetScript + "." + functionName + " - " + eligibilityError)
+        EndIf
     EndIf
+    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Checking invocation and target")
     String mode = JMap.getStr(entry, "targetMode")
     If meta.IsFunctionGlobal(fn)
         If mode != "G"
@@ -3214,7 +3225,16 @@ Bool Function RCValidateEntry(Int entry, Bool abIsAction)
         EndIf
     ElseIf mode != "I" || JMap.getStr(entry, "targetPlugin") == "" || exec.ResolveSavedAPIActionTarget(entry) == None
         Return RCExportReject("API instance target could not be resolved: " + JMap.getStr(entry, "targetPlugin") + ":" + JMap.getStr(entry, "targetFormID"))
+    ElseIf !abIsAction
+        ObjectReference inputTarget = exec.ResolveSavedAPIInputTarget(entry)
+        If inputTarget == None
+            Return RCExportReject("API input instance target could not be resolved.")
+        EndIf
+        If sTargetScript == "Actor" && (inputTarget as Actor) == None
+            Return RCExportReject("API input target is not an Actor.")
+        EndIf
     EndIf
+    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Target checks passed; checking arguments")
     Int args = JMap.getObj(entry, "arguments")
     If JArray.count(args) != meta.GetParameterCount(fn)
         Return RCExportReject("API argument count differs from catalogue for " + functionName)
@@ -3247,6 +3267,7 @@ Bool Function RCValidateEntry(Int entry, Bool abIsAction)
         EndIf
         i += 1
     EndWhile
+    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Entry validation passed: " + sTargetScript + "." + functionName)
     Return True
 EndFunction
 
@@ -3259,7 +3280,9 @@ Int Function RCResolveEntry(Int entry, Bool abIsAction)
     PSFAPIActionConfigurationManager actions = hub.GetAPIActionConfigurationManager()
     Int i = 0
     Int candidate = 0
+    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Resolution signature lookup started")
     String signature = RCInvocation(entry)
+    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Resolution signature ready; action=" + abIsAction)
     If abIsAction
         While i < actions.GetActionCount()
             candidate = actions.GetActionByIndex(i)
@@ -3268,16 +3291,19 @@ Int Function RCResolveEntry(Int entry, Bool abIsAction)
                 If JMap.getInt(candidate, "enabled") != 1
                     Int enabledCopy = JValue.deepCopy(candidate)
                     JMap.setInt(enabledCopy, "enabled", 1)
+                    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Enabling existing action ID=" + matchedAction)
                     If !actions.UpdateAction(matchedAction, enabledCopy)
                         Return -1
                     EndIf
                 EndIf
+                PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Reusing action ID=" + matchedAction)
                 Return matchedAction
             EndIf
             i += 1
         EndWhile
         Int copy = JValue.deepCopy(entry)
         JMap.setInt(copy, "enabled", 1)
+        PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Creating action")
         Return actions.AddAction(copy)
     EndIf
     While i < inputs.GetAdapterCount()
@@ -3285,15 +3311,18 @@ Int Function RCResolveEntry(Int entry, Bool abIsAction)
         If RCInvocation(candidate) == signature
             Int matchedInput = JMap.getInt(candidate, "id")
             If JMap.getInt(candidate, "enabled") != 1
+                PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Enabling existing input ID=" + matchedInput)
                 If !inputs.SetAdapterEnabled(matchedInput, 1)
                     Return -1
                 EndIf
             EndIf
+            PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Reusing input ID=" + matchedInput)
             Return matchedInput
         EndIf
         i += 1
     EndWhile
-    Return inputs.CreateAdapterWithPriority(JMap.getStr(entry, "name"), JMap.getStr(entry, "script"), JMap.getStr(entry, "function"), JMap.getStr(entry, "returnType"), JMap.getStr(entry, "targetMode"), JMap.getStr(entry, "targetFormID"), JMap.getObj(entry, "arguments"), JMap.getFlt(entry, "updateInterval"), 1, JMap.getStr(entry, "targetPlugin"), JMap.getInt(entry, "pollingPriority", 1))
+    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Creating API input")
+    Return inputs.CreateAdapterWithPriority(JMap.getStr(entry, "name"), JMap.getStr(entry, "script"), JMap.getStr(entry, "function"), JMap.getStr(entry, "returnType"), JMap.getStr(entry, "targetMode"), JMap.getStr(entry, "targetFormID"), JMap.getObj(entry, "arguments"), JMap.getFlt(entry, "updateInterval"), 1, JMap.getStr(entry, "targetPlugin"), JMap.getInt(entry, "pollingPriority", 1), JMap.getInt(entry, "triggerMode", 0), JMap.getInt(entry, "triggerKey", -1), JMap.getInt(entry, "triggerEdge", 0))
 EndFunction
 
 Int Function RCBuildPortableRow(Int index, Bool numeric)
@@ -3325,7 +3354,7 @@ Int Function RCBuildPortableRow(Int index, Bool numeric)
     Int entry = 0
     If StringUtil.Find(ns, "psf.api.entry.") == 0
         entry = RCCopyEntry(inputConfig.GetAdapterByID(StringUtil.Substring(ns, 14) as Int))
-        If entry <= 0 || !RCValidateEntry(entry, False)
+        If entry <= 0
             Return 0
         EndIf
         JMap.setObj(row, "apiInput", entry)
@@ -3335,7 +3364,7 @@ Int Function RCBuildPortableRow(Int index, Bool numeric)
     EndIf
     If actionID >= 10000
         entry = RCCopyEntry(actionConfig.GetActionByID(actionID))
-        If entry <= 0 || !RCValidateEntry(entry, True)
+        If entry <= 0
             Return 0
         EndIf
         JMap.setObj(row, "apiAction", entry)
@@ -3346,6 +3375,12 @@ Int Function RCBuildPortableRow(Int index, Bool numeric)
             Return 0
         EndIf
         JMap.setStr(row, "legacyActionName", actionManager.GetActionDisplayNameByIndex(actionIndex))
+    EndIf
+    If !RCValidateRow(row, numeric)
+        If _rcExportFailure == ""
+            RCExportReject("Rule would fail import validation: " + JMap.getStr(row, "message"))
+        EndIf
+        Return 0
     EndIf
     Return row
 EndFunction
@@ -3455,9 +3490,11 @@ Bool Function RCValidateRow(Int row, Bool numeric)
     Int copy = JValue.deepCopy(row)
     JMap.setInt(copy, "packageSlot", 0)
     JMap.setInt(copy, "id", 0)
+    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Checking rule structure: " + JMap.getStr(row, "Message"))
     If !MCMData.GlobalSeedValidRow(copy, numeric, 1, dummy) || JMap.getInt(row, "sourceType") != 0
         Return False
     EndIf
+    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Rule structure passed")
     PSFServiceHub hub = MCMData.RCGetHub()
     If hub == None
         Return False
@@ -3520,21 +3557,72 @@ Bool Function RCRemapRow(Int row)
 EndFunction
 
 Int Function RCImport(String fileName)
+    Return RCImportMode(fileName, False)
+EndFunction
+
+; -2 means duplicate package, no rule or dependency changes were made.
+Int Function RCImportMode(String fileName, Bool replaceExisting)
+    PSFLogging.SetCategoryEnabled(6, True)
+    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Import started: " + fileName)
     Int root = ReadPackagePreview(fileName)
+    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Preview read; root=" + root)
     If root <= 0
         Return 0
     EndIf
-    Int result = RCImportRoot(root)
+    Int result = RCImportRootMode(root, replaceExisting)
+    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Root import returned=" + result)
     JValue.release(root)
+    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Root released; final result=" + result)
     Return result
 EndFunction
 
 Int Function RCImportRoot(Int root)
-    If MCMData.RCGetHub() == None || !MCMData.RCHasLiveDatabase() || JMap.getInt(root, "schemaVersion") != 1
+    Return RCImportRootMode(root, False)
+EndFunction
+
+Int Function RCImportRootMode(Int root, Bool replaceExisting)
+    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Root validation started")
+    If MCMData == None
+        PSFLogging.WriteLog(6, "[IMPORT CHECK] FAILED: MCMData unavailable")
         Return 0
     EndIf
+
+    If MCMData.RCGetHub() == None
+        PSFLogging.WriteLog(6, "[IMPORT CHECK] FAILED: ServiceHub unavailable")
+        Return 0
+    EndIf
+
+    PSFLogging.WriteLog(6, "[IMPORT CHECK] ServiceHub ready")
+
+    Bool previousDiagState = PSFLogging.IsCategoryEnabled(8)
+    PSFLogging.SetCategoryEnabled(8, True)
+
+    Bool liveDatabaseReady = MCMData.RCHasLiveDatabase()
+
+    PSFLogging.SetCategoryEnabled(8, previousDiagState)
+
+    If !liveDatabaseReady
+        PSFLogging.WriteLog(6, "[IMPORT CHECK] FAILED: Global rule database unavailable")
+        Return 0
+    EndIf
+
+    PSFLogging.WriteLog(6, "[IMPORT CHECK] Global database ready")
+
+    Int packageSchema = JMap.getInt(root, "schemaVersion")
+
+    PSFLogging.WriteLog(6, "[IMPORT CHECK] Schema version=" + packageSchema)
+
+    If packageSchema != 1
+        PSFLogging.WriteLog(6, "[IMPORT CHECK] FAILED: Unsupported schema")
+        Return 0
+    EndIf
+
+    PSFLogging.WriteLog(6, "[IMPORT CHECK] Initial validation passed")
     Int info = JMap.getObj(root, "information")
     String kind = JMap.getStr(info, "type")
+    If replaceExisting && kind != "ArgusPortableRules"
+        Return 0
+    EndIf
     String name = JMap.getStr(info, "name")
     Int b = JMap.getObj(root, "booleanRules")
     Int n = JMap.getObj(root, "numericRules")
@@ -3550,17 +3638,53 @@ Int Function RCImportRoot(Int root)
     Int i = 0
     Int row = 0
     Bool ok = True
+    Int replacementSlot = 0
+    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Structure accepted: " + name + " type=" + kind + " B=" + bc + " N=" + nc + " I=" + ic + " A=" + ac)
     If kind == "ArgusPortableRules"
-        If bc + nc <= 0 || bc + MCMData.GetBooleanInstructionCount() > 64 || nc + MCMData.GetNumericInstructionCount() > 64 || MCMData.GetManagedPackageCount() >= 32 || ic + ac != 0
+        PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Checking capacity and managed package count")
+        If bc + nc <= 0 || ic + ac != 0
             Return 0
         EndIf
         i = 1
         While i <= 32
             If MCMData.GetManagedPackageName(i) == name
-                Return 0
+                replacementSlot = i
+                i = 33
+            Else
+                i += 1
             EndIf
-            i += 1
         EndWhile
+        If replacementSlot > 0 && !replaceExisting
+            PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Replacement confirmation required: " + name)
+            Return -2
+        ElseIf replacementSlot == 0 && replaceExisting
+            ; A confirmed replacement must not silently become a new import.
+            Return 0
+        EndIf
+        Int remainingB = MCMData.GetBooleanInstructionCount()
+        Int remainingN = MCMData.GetNumericInstructionCount()
+        If replacementSlot > 0
+            i = 0
+            While i < MCMData.GetBooleanInstructionCount()
+                If MCMData.GetManagedRulePackage(i, False) == replacementSlot
+                    remainingB -= 1
+                EndIf
+                i += 1
+            EndWhile
+            i = 0
+            While i < MCMData.GetNumericInstructionCount()
+                If MCMData.GetManagedRulePackage(i, True) == replacementSlot
+                    remainingN -= 1
+                EndIf
+                i += 1
+            EndWhile
+        ElseIf MCMData.GetManagedPackageCount() >= 32
+            Return 0
+        EndIf
+        If bc + remainingB > 64 || nc + remainingN > 64
+            Return 0
+        EndIf
+        PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Capacity checks passed; replacement slot=" + replacementSlot)
         i = 0
         While i < bc + nc && ok
             If i < bc
@@ -3568,7 +3692,9 @@ Int Function RCImportRoot(Int root)
             Else
                 row = JArray.getObj(n, i - bc)
             EndIf
+            PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Preflight rule " + (i + 1) + "/" + (bc + nc) + " : " + JMap.getStr(row, "Message"))
             ok = RCValidateRow(row, i >= bc)
+            PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Preflight rule result=" + ok)
             i += 1
         EndWhile
     ElseIf kind == "ArgusPortableAPI"
@@ -3587,7 +3713,7 @@ Int Function RCImportRoot(Int root)
         Return 0
     EndIf
     If !ok
-        Debug.Trace("[ARGUS RC] Import preflight failed; no rules or dependencies changed.")
+        PSFLogging.WriteLog(6, "[ARGUS RC] Import preflight failed; no rules or dependencies changed.")
         Return 0
     EndIf
     i = 0
@@ -3598,7 +3724,9 @@ Int Function RCImportRoot(Int root)
             Else
                 row = JArray.getObj(n, i - bc)
             EndIf
+            PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Resolving rule " + (i + 1) + "/" + (bc + nc) + " : " + JMap.getStr(row, "Message"))
             ok = RCRemapRow(row)
+            PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Remap result=" + ok)
             i += 1
         EndWhile
     Else
@@ -3611,27 +3739,33 @@ Int Function RCImportRoot(Int root)
             i += 1
         EndWhile
     EndIf
+    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Dependency processing ended; refreshing adapter states; ok=" + ok)
     PSFServiceHub hub = MCMData.RCGetHub()
     PSFAPIAdapter adapter = MCMData.RCGetAdapter()
     If hub != None && adapter != None
         PSFAdapterManager adapterManager = hub.GetAdapterManager()
         If adapterManager != None
             adapterManager.RefreshAdapterStates(adapter)
+            PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Adapter refresh returned")
         EndIf
     EndIf
     If !ok
-        Debug.Trace("[ARGUS RC] Dependency import failed; no rules appended. Previously created dependencies retained.")
+        PSFLogging.WriteLog(6, "[ARGUS RC] Dependency import failed; no rules appended. Previously created dependencies retained.")
         Return 0
     EndIf
     If kind == "ArgusPortableAPI"
         Return 33
     EndIf
-    Int slot = MCMData.RCAppendPackage(name, b, n)
+    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Appending package: " + name)
+    Int slot = MCMData.RCAppendOrReplacePackage(name, b, n, replacementSlot)
+    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Append returned slot=" + slot)
     If slot > 0
+        PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Publishing global definitions")
         If !MCMData.PublishGlobalDefinitions()
             Return -1
         EndIf
     EndIf
+    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Import root completed; slot=" + slot)
     Return slot
 EndFunction
 
@@ -3688,11 +3822,25 @@ Bool Function RCScanSetEnabled(Int ordinal, Bool enabled)
 EndFunction
 
 String Function RCScanName(Int ordinal)
+
     Int bc = MCMData.GetBooleanInstructionCount()
+    String ruleName = ""
+    Int ruleID = -1
+
     If ordinal < bc
-        Return MCMData.GetBooleanInstructionMessage(ordinal) + " [" + MCMData.GetBooleanInstructionRuleID(ordinal) + "]"
+        ruleName = MCMData.GetBooleanInstructionRuleName(ordinal)
+        ruleID = MCMData.GetBooleanInstructionRuleID(ordinal)
+    Else
+        ruleName = MCMData.GetNumericInstructionRuleName(ordinal - bc)
+        ruleID = MCMData.GetNumericInstructionRuleID(ordinal - bc)
     EndIf
-    Return MCMData.GetNumericInstructionMessage(ordinal - bc) + " [" + MCMData.GetNumericInstructionRuleID(ordinal - bc) + "]"
+
+    If ruleName == ""
+        ruleName = "Rule " + ruleID
+    EndIf
+
+    Return ruleName + " [" + ruleID + "]"
+
 EndFunction
 
 String Function RCInputSignature(Int row)
@@ -3843,4 +3991,107 @@ String Function RCGetExportFailure()
         Return "Unknown export failure."
     EndIf
     Return _rcExportFailure
+EndFunction
+
+
+;==============================================================================
+; STANDALONE PORTABLE RULE IMPORT
+;==============================================================================
+
+Int Function RCImportStandaloneRow(Int row, Bool numeric, Int replaceID, Bool replaceNumeric, Bool enabled)
+    PSFLogging.SetCategoryEnabled(6, True)
+    PSFLogging.WriteLog(6, "[STANDALONE DIAG] Import started: " + JMap.getStr(row, "Message"))
+    If MCMData == None || !MCMData.RCHasLiveDatabase() || !RCValidateRow(row, numeric)
+        PSFLogging.WriteLog(6, "[STANDALONE DIAG] Initial validation FAILED")
+        Return -1
+    EndIf
+    Int copy = JValue.retain(JValue.deepCopy(row))
+    If copy <= 0
+        PSFLogging.WriteLog(6, "[STANDALONE DIAG] JSON copy FAILED")
+        Return -1
+    EndIf
+    If !RCRemapRow(copy)
+        PSFLogging.WriteLog(6, "[STANDALONE DIAG] Dependency resolution FAILED")
+        JValue.release(copy)
+        Debug.Trace("[ARGUS IMPORT] Dependency resolution failed.")
+        Return -1
+    EndIf
+    PSFServiceHub hub = MCMData.RCGetHub()
+    PSFAPIAdapter adapter = MCMData.RCGetAdapter()
+    If hub != None && adapter != None
+        PSFAdapterManager adapterManager = hub.GetAdapterManager()
+        If adapterManager != None
+            adapterManager.RefreshAdapterStates(adapter)
+        EndIf
+    EndIf
+    Int ruleID = MCMData.RCStoreStandaloneRule(copy, numeric, replaceID, replaceNumeric, enabled)
+    JValue.release(copy)
+    If ruleID < 0
+        PSFLogging.WriteLog(6, "[STANDALONE DIAG] Rule storage FAILED")
+        Return -1
+    EndIf
+    If !MCMData.PublishGlobalDefinitions()
+        PSFLogging.WriteLog(6, "[STANDALONE DIAG] Publication FAILED")
+        Return -2
+    EndIf
+    Debug.Trace("[ARGUS IMPORT] Standalone import successful. ID=" + ruleID)
+    PSFLogging.WriteLog(6, "[STANDALONE DIAG] SUCCESS ID=" + ruleID)
+    Return ruleID
+EndFunction
+
+
+; Return retained portable rules root, or zero. Caller releases positive result.
+Int Function RCReadStandaloneFile(String fileName)
+    Int root = ReadPackagePreview(fileName)
+    If root <= 0
+        Return 0
+    EndIf
+    If JMap.getInt(root, "schemaVersion") != 1 || JMap.getStr(JMap.getObj(root, "information"), "type") != "ArgusPortableRules" || !JValue.isArray(JMap.getObj(root, "booleanRules")) || !JValue.isArray(JMap.getObj(root, "numericRules")) || !JValue.isArray(JMap.getObj(root, "apiInputs")) || !JValue.isArray(JMap.getObj(root, "apiActions"))
+        JValue.release(root)
+        Return 0
+    EndIf
+    If JArray.count(JMap.getObj(root, "apiInputs")) + JArray.count(JMap.getObj(root, "apiActions")) != 0
+        JValue.release(root)
+        Return 0
+    EndIf
+    Return root
+EndFunction
+
+String[] Function RCStandaloneFiles(Bool numeric)
+    String[] files = GetPackageFiles()
+    If files == None || files.Length == 0
+        Return None
+    EndIf
+    String[] matches = Utility.CreateStringArray(files.Length)
+    Int used = 0
+    Int i = 0
+    String fileName = ""
+    Int root = 0
+    Int rows = 0
+    While i < files.Length
+        fileName = PackageBaseName(files[i])
+        root = RCReadStandaloneFile(fileName)
+        If root > 0
+            rows = JMap.getObj(root, "booleanRules")
+            If numeric
+                rows = JMap.getObj(root, "numericRules")
+            EndIf
+            If JArray.count(rows) > 0
+                matches[used] = fileName
+                used += 1
+            EndIf
+            JValue.release(root)
+        EndIf
+        i += 1
+    EndWhile
+    If used == 0
+        Return None
+    EndIf
+    String[] result = Utility.CreateStringArray(used)
+    i = 0
+    While i < used
+        result[i] = matches[i]
+        i += 1
+    EndWhile
+    Return result
 EndFunction

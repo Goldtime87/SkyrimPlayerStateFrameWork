@@ -107,6 +107,10 @@ EndFunction
 
 
 Function Execute()
+    ; CP137 Notification checkbox routing
+    ; Keep legacy behaviour for callers without a rule context.
+    Bool notifyDebug = True
+    Bool notifyHUD = True
 
     Debug.Trace("[PSF] Notification Action Execute()")
 
@@ -186,7 +190,25 @@ Function Execute()
 
             if actionManager != None
                 _notificationText = actionManager.GetExecutionMessage()
-                Debug.Trace("[PSF] Notification execution message = " + _notificationText)
+                Int executingRuleID = actionManager.GetExecutionRuleID()
+                if executingRuleID >= 0
+                    notifyDebug = False
+                    notifyHUD = False
+                    Int ruleIndex = data.FindBooleanRuleIndexByID(executingRuleID)
+                    if ruleIndex >= 0
+                        notifyDebug = data.GetBooleanInstructionDebugNotification(ruleIndex)
+                        notifyHUD = data.GetBooleanInstructionHUDNotification(ruleIndex)
+                    else
+                        ruleIndex = data.FindNumericRuleIndexByID(executingRuleID)
+                        if ruleIndex >= 0
+                            notifyDebug = data.GetNumericInstructionDebugNotification(ruleIndex)
+                            notifyHUD = data.GetNumericInstructionHUDNotification(ruleIndex)
+                        endif
+                    endif
+                endif
+                if notifyDebug
+                    Debug.Trace("[PSF] Notification execution message = " + _notificationText)
+                endif
             endif
 
             ;------------------------------------------------------------------
@@ -221,9 +243,19 @@ Function Execute()
     ; HUD validation.
     ;--------------------------------------------------------------------------
 
+    ; Do not force general diagnostics on for notifications.
+    if notifyDebug
+        PSFLogging.WriteNotification(_notificationText)
+    endif
+
+    if !notifyHUD
+        return
+    endif
+
     if HUD == None
 
-        Debug.Trace("[PSF] ERROR: HUD property is None.")
+        PSFLogging.WriteLog(8, "ERROR: HUD property is None.")
+        Debug.Notification(_notificationText)
 
         return
 
@@ -232,7 +264,8 @@ Function Execute()
 
     if !HUD.IsReady()
 
-        Debug.Trace("[PSF] HUD not ready.")
+        PSFLogging.WriteLog(8, "HUD not ready.")
+        Debug.Notification(_notificationText)
 
         return
 
@@ -249,6 +282,7 @@ Function Execute()
 
 
     HUD.ShowState(_notificationText)
+    PSFLogging.WriteLog(8, "HUD.ShowState returned: " + _notificationText)
 
 
     Debug.Trace( \

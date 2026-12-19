@@ -545,6 +545,44 @@ Bool Function ValidateAdapterEntry(Int aiAdapter, Int aiNextID)
         endif
     endif
 
+    ; ARGUS TRIGGER CONFIGURATION VALIDATION
+
+    if JMap.hasKey(aiAdapter, "triggerMode")
+        if JMap.valueType(aiAdapter, "triggerMode") != 2
+            return False
+        endif
+    endif
+
+    if JMap.hasKey(aiAdapter, "triggerKey")
+        if JMap.valueType(aiAdapter, "triggerKey") != 2
+            return False
+        endif
+    endif
+
+    if JMap.hasKey(aiAdapter, "triggerEdge")
+        if JMap.valueType(aiAdapter, "triggerEdge") != 2
+            return False
+        endif
+    endif
+
+    Int triggerMode = GetAdapterTriggerMode(aiAdapter)
+    Int triggerKey = GetAdapterTriggerKey(aiAdapter)
+    Int triggerEdge = GetAdapterTriggerEdge(aiAdapter)
+
+    if triggerMode < 0 || triggerMode > 1
+        return False
+    endif
+
+    if triggerEdge < 0 || triggerEdge > 2
+        return False
+    endif
+
+    if triggerMode == 1
+        if triggerKey < 1 || triggerKey > 281
+            return False
+        endif
+    endif
+
     Int adapterID = JMap.getInt(aiAdapter, "id")
 
     If adapterID < 1 || adapterID >= aiNextID
@@ -913,7 +951,10 @@ Int Function CreateAdapterInternal( \
     Float afUpdateInterval, \
     Int aiEnabled, \
     String asTargetPlugin = "", \
-    Int aiPriority = -1 \
+    Int aiPriority = -1, \
+    Int aiTriggerMode = -1, \
+    Int aiTriggerKey = -1, \
+    Int aiTriggerEdge = 0 \
 )
 
     If !_initialized || !_configuration || !_adapters
@@ -1036,6 +1077,18 @@ Int Function CreateAdapterInternal( \
         aiPriority = 1
     endif
     JMap.setInt(adapter, "pollingPriority", aiPriority)
+    if aiTriggerMode == -1
+        aiTriggerMode = 0
+    endif
+
+    if aiTriggerMode == 0
+        aiTriggerKey = -1
+        aiTriggerEdge = 0
+    endif
+
+    JMap.setInt(adapter, "triggerMode", aiTriggerMode)
+    JMap.setInt(adapter, "triggerKey", aiTriggerKey)
+    JMap.setInt(adapter, "triggerEdge", aiTriggerEdge)
     JMap.setFlt(adapter, "updateInterval", afUpdateInterval)
 
     JMap.setInt(adapter, "enabled", aiEnabled)
@@ -1295,7 +1348,10 @@ Bool Function UpdateAdapterInternal( \
     Float afUpdateInterval, \
     Int aiEnabled, \
     String asTargetPlugin = "", \
-    Int aiPriority = -1 \
+    Int aiPriority = -1, \
+    Int aiTriggerMode = -1, \
+    Int aiTriggerKey = -1, \
+    Int aiTriggerEdge = 0 \
 )
 
     If !_initialized || !_configuration || !_adapters || aiAdapterID < 1
@@ -1428,6 +1484,20 @@ Bool Function UpdateAdapterInternal( \
         aiPriority = GetAdapterPollingPriority(existingAdapter)
     endif
     JMap.setInt(candidate, "pollingPriority", aiPriority)
+    if aiTriggerMode == -1
+        aiTriggerMode = GetAdapterTriggerMode(existingAdapter)
+        aiTriggerKey = GetAdapterTriggerKey(existingAdapter)
+        aiTriggerEdge = GetAdapterTriggerEdge(existingAdapter)
+    endif
+
+    if aiTriggerMode == 0
+        aiTriggerKey = -1
+        aiTriggerEdge = 0
+    endif
+
+    JMap.setInt(candidate, "triggerMode", aiTriggerMode)
+    JMap.setInt(candidate, "triggerKey", aiTriggerKey)
+    JMap.setInt(candidate, "triggerEdge", aiTriggerEdge)
     JMap.setFlt(candidate, "updateInterval", afUpdateInterval)
 
     JMap.setInt(candidate, "enabled", aiEnabled)
@@ -1489,6 +1559,9 @@ Bool Function UpdateAdapterInternal( \
     EndIf
 
     JMap.setInt(existingAdapter, "pollingPriority", aiPriority)
+    JMap.setInt(existingAdapter, "triggerMode", aiTriggerMode)
+    JMap.setInt(existingAdapter, "triggerKey", aiTriggerKey)
+    JMap.setInt(existingAdapter, "triggerEdge", aiTriggerEdge)
     JMap.setFlt(existingAdapter, "updateInterval", afUpdateInterval)
 
     JMap.setInt(existingAdapter, "enabled", aiEnabled)
@@ -1779,7 +1852,10 @@ Int Function CreateAdapterWithPriority( \
     Float afUpdateInterval, \
     Int aiEnabled, \
     String asTargetPlugin = "", \
-    Int aiPriority = -1 \
+    Int aiPriority = -1, \
+    Int aiTriggerMode = -1, \
+    Int aiTriggerKey = -1, \
+    Int aiTriggerEdge = 0 \
 )
 
     if _configurationMutationInProgress
@@ -1790,7 +1866,7 @@ Int Function CreateAdapterWithPriority( \
     Int queueMutationTicket = PSFAPIExecutionManager.BeginRuleActionMutation()
     _configurationMutationInProgress = True
 
-    Int result = CreateAdapterInternal(asName, asScript, asFunction, asReturnType, asTargetMode, asTargetFormID, aiArguments, afUpdateInterval, aiEnabled, asTargetPlugin, aiPriority)
+    Int result = CreateAdapterInternal(asName, asScript, asFunction, asReturnType, asTargetMode, asTargetFormID, aiArguments, afUpdateInterval, aiEnabled, asTargetPlugin, aiPriority, aiTriggerMode, aiTriggerKey, aiTriggerEdge)
 
     _configurationMutationInProgress = False
     if queueMutationTicket > 0
@@ -1813,7 +1889,10 @@ Bool Function UpdateAdapterWithPriority( \
     Float afUpdateInterval, \
     Int aiEnabled, \
     String asTargetPlugin = "", \
-    Int aiPriority = -1 \
+    Int aiPriority = -1, \
+    Int aiTriggerMode = -1, \
+    Int aiTriggerKey = -1, \
+    Int aiTriggerEdge = 0 \
 )
 
     if _configurationMutationInProgress
@@ -1824,7 +1903,7 @@ Bool Function UpdateAdapterWithPriority( \
     Int queueMutationTicket = PSFAPIExecutionManager.BeginRuleActionMutation()
     _configurationMutationInProgress = True
 
-    Bool result = UpdateAdapterInternal(aiAdapterID, asName, asScript, asFunction, asReturnType, asTargetMode, asTargetFormID, aiArguments, afUpdateInterval, aiEnabled, asTargetPlugin, aiPriority)
+    Bool result = UpdateAdapterInternal(aiAdapterID, asName, asScript, asFunction, asReturnType, asTargetMode, asTargetFormID, aiArguments, afUpdateInterval, aiEnabled, asTargetPlugin, aiPriority, aiTriggerMode, aiTriggerKey, aiTriggerEdge)
 
     _configurationMutationInProgress = False
     if queueMutationTicket > 0
@@ -1935,7 +2014,7 @@ Int Function GetPollingCapacity()
     if !_configuration
         return 8
     endif
-    Int capacity = JMap.getInt(_configuration, "pollingCapacity", 8)
+    Int capacity = JMap.getInt(_configuration, "pollingCapacity", 1)
     if capacity < 1 || capacity > 32
         return 8
     endif
@@ -1968,4 +2047,117 @@ Bool Function UpdateAdapter( \
     Float afUpdateInterval, Int aiEnabled, String asTargetPlugin = "" \
 )
     return UpdateAdapterWithPriority(aiAdapterID, asName, asScript, asFunction, asReturnType, asTargetMode, asTargetFormID, aiArguments, afUpdateInterval, aiEnabled, asTargetPlugin, -1)
+EndFunction
+
+
+; ARGUS API INPUT TRIGGER CONFIGURATION
+; Mode: 0 = Polling, 1 = Hotkey
+; Edge: 0 = Press, 1 = Release, 2 = Both
+
+Int Function GetAdapterTriggerMode(Int aiEntry)
+    if aiEntry <= 0
+        return 0
+    endif
+    return JMap.getInt(aiEntry, "triggerMode", 0)
+EndFunction
+
+Int Function GetAdapterTriggerKey(Int aiEntry)
+    if aiEntry <= 0
+        return -1
+    endif
+    return JMap.getInt(aiEntry, "triggerKey", -1)
+EndFunction
+
+Int Function GetAdapterTriggerEdge(Int aiEntry)
+    if aiEntry <= 0
+        return 0
+    endif
+    return JMap.getInt(aiEntry, "triggerEdge", 0)
+EndFunction
+
+
+; ARGUS API INPUT TRIGGER CONFIGURATION SETTER
+
+Bool Function SetAdapterTriggerConfiguration(Int aiAdapterID, Int aiMode, Int aiKey, Int aiEdge)
+
+    if _configurationMutationInProgress
+        return False
+    endif
+
+    if aiMode < 0 || aiMode > 1
+        return False
+    endif
+
+    if aiEdge < 0 || aiEdge > 2
+        return False
+    endif
+
+    if aiMode == 1
+        if aiKey < 1 || aiKey > 281
+            return False
+        endif
+    else
+        aiKey = -1
+        aiEdge = 0
+    endif
+
+    Int ticket = PSFAPIExecutionManager.BeginRuleActionMutation()
+
+    if ticket <= 0
+        return False
+    endif
+
+    _configurationMutationInProgress = True
+
+    Bool result = SetAdapterTriggerConfigurationInternal(aiAdapterID, aiMode, aiKey, aiEdge)
+
+    _configurationMutationInProgress = False
+
+    PSFAPIExecutionManager.EndRuleActionMutation(ticket)
+
+    return result
+
+EndFunction
+
+
+Bool Function SetAdapterTriggerConfigurationInternal(Int aiAdapterID, Int aiMode, Int aiKey, Int aiEdge)
+
+    if !_initialized || !_configuration || !_adapters
+        return False
+    endif
+
+    Int entry = GetAdapterByID(aiAdapterID)
+
+    if !entry
+        return False
+    endif
+
+    Int oldMode = GetAdapterTriggerMode(entry)
+    Int oldKey = GetAdapterTriggerKey(entry)
+    Int oldEdge = GetAdapterTriggerEdge(entry)
+
+    if oldMode == aiMode && oldKey == aiKey && oldEdge == aiEdge
+        return True
+    endif
+
+    JMap.setInt(entry, "triggerMode", aiMode)
+    JMap.setInt(entry, "triggerKey", aiKey)
+    JMap.setInt(entry, "triggerEdge", aiEdge)
+
+    _configurationRevision += 1
+
+    if !SaveConfiguration()
+
+        JMap.setInt(entry, "triggerMode", oldMode)
+        JMap.setInt(entry, "triggerKey", oldKey)
+        JMap.setInt(entry, "triggerEdge", oldEdge)
+
+        _configurationRevision += 1
+
+        return False
+
+    endif
+
+    return True
+
 EndFunction

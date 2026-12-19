@@ -617,10 +617,16 @@ Bool Function ExecuteGenericAPIActionCore(String asMode, String asScriptName, St
     endif
 
     Debug.Trace("[PSF API ACTION] Executing " + asScriptName + "." + asFunctionName)
+    Debug.Trace("[PSF API ACTION DIAG] Ticket=" + aiTicket + " Payload=" + payload)
 
     Int requestID = 0
     if aiTicket > 0
-        requestID = BeginQueuedGenericAPIRequest(payload, asToken, aiTicket)
+        if asToken == ""
+            return False
+        endif
+
+        String queuedPayload = "PSFQ1|" + asToken + "|" + aiTicket + "|" + payload
+        requestID = BeginGenericAPIRequest(queuedPayload)
     else
         requestID = BeginGenericAPIRequest(payload)
     endif
@@ -1222,3 +1228,12 @@ ObjectReference Function ResolveSavedAPIInputTarget(Int aiEntry)
     return Game.GetForm(legacyID) as Actor
 
 EndFunction
+
+
+; ARGUS NATIVE RUNTIME RULE INDEX
+
+Bool Function RebuildRuntimeRuleIndex(String asToken, String[] asBooleanNamespaces, String[] asNumericNamespaces) Global Native
+
+Int[] Function GetMatchingRuleIndices(String asToken, String asNamespace, Bool abNumeric) Global Native
+
+Function InvalidateRuntimeRuleIndex() Global Native

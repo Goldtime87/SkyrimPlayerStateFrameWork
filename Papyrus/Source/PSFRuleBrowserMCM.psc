@@ -219,6 +219,9 @@ Event OnConfigInit()
     If PackageManager != None
 
         PackageManager.MCMData = MCMData
+        If MCMData != None
+            MCMData.RCBindStandalonePackageManager(PackageManager)
+        EndIf
 
         Debug.Trace( \
             "[PSF][RuleBrowser] PackageManager.MCMData reference assigned." \
@@ -272,6 +275,7 @@ Event OnPageReset(String asPage)
         AddTextOption("Package Manager", "Unavailable")
         Return
     EndIf
+    MCMData.RCBindStandalonePackageManager(PackageManager)
     If _pmPage == "Create Package"
         PMBuildCreatePage()
     ElseIf _pmPage == "API Packages"
@@ -1288,15 +1292,31 @@ Function BuildNumericDetails()
         GetOperatorText(operatorMode) \
     )
 
-    _numericThresholdOption = AddInputOption( \
-        "Threshold", \
-        threshold as String \
-    )
+    if operatorMode >= 6
+        _numericThresholdOption = AddInputOption( \
+            "Threshold", \
+            threshold as String, \
+            OPTION_FLAG_DISABLED \
+        )
+    else
+        _numericThresholdOption = AddInputOption( \
+            "Threshold", \
+            threshold as String \
+        )
+    endif
 
-    _numericExecutionOption = AddToggleOption( \
-        "Recurring", \
-        executionMode == MCMData.EXECUTION_RECURRING \
-    )
+    if operatorMode >= 6
+        _numericExecutionOption = AddToggleOption( \
+            "Recurring", \
+            executionMode == MCMData.EXECUTION_RECURRING, \
+            OPTION_FLAG_DISABLED \
+        )
+    else
+        _numericExecutionOption = AddToggleOption( \
+            "Recurring", \
+            executionMode == MCMData.EXECUTION_RECURRING \
+        )
+    endif
 
     If executionMode == MCMData.EXECUTION_RECURRING
 
@@ -1466,6 +1486,12 @@ String Function GetOperatorText(Int aiOperator)
 
         Return "!="
 
+    elseif aiOperator == 6
+        return "Value increased"
+    elseif aiOperator == 7
+        return "Value decreased"
+    elseif aiOperator == 8
+        return "Value changed"
     EndIf
 
     Return "?"
@@ -1479,7 +1505,7 @@ EndFunction
 
 String[] Function GetNumericOperatorOptions()
 
-    String[] options = new String[6]
+    String[] options = new String[9]
 
     options[0] = ">"
     options[1] = ">="
@@ -1487,6 +1513,9 @@ String[] Function GetNumericOperatorOptions()
     options[3] = "<="
     options[4] = "="
     options[5] = "!="
+    options[6] = "Value increased"
+    options[7] = "Value decreased"
+    options[8] = "Value changed"
 
     Return options
 
@@ -2342,6 +2371,14 @@ Event OnOptionSelect(Int aiOption)
         ElseIf aiOption == _rcImport && _pmFile != ""
             If ShowMessage("Import this package? New rules stay disabled. Matching API configurations may be enabled globally to satisfy dependencies.", True, "Import", "Cancel")
                 Int imported = PackageManager.RCImport(_pmFile)
+                If imported == -2
+                    If ShowMessage("A package with this name already exists. Replace it and all its member rules? Replacement rules start disabled.", True, "Replace", "Cancel")
+                        imported = PackageManager.RCImportMode(_pmFile, True)
+                    Else
+                        ForcePageReset()
+                        Return
+                    EndIf
+                EndIf
                 If imported == 33
                     ShowMessage("API configurations imported. Review enabled status in Argus.", False)
                 ElseIf imported > 0
@@ -2351,7 +2388,7 @@ Event OnOptionSelect(Int aiOption)
                     ShowMessage("Package imported. Rules are disabled. Review and enable its members.", False)
                     RCShowConflict(imported)
                 ElseIf imported == -1
-                    ShowMessage("Rules appended locally but global publication failed. Retry Publish global changes.", False)
+                    ShowMessage("Rules changed locally but global publication failed. Retry Publish global changes.", False)
                 Else
                     ShowMessage("Import refused or failed. No new rules activated. Check name, capacity, dependencies and log. Unused API entries may remain.", False)
                 EndIf
@@ -2756,7 +2793,7 @@ Function PMBuildCreatePage()
             EndIf
             selected = PMFindID(_pmBooleanIDs, _pmBooleanCount, ruleID) >= 0
             _pmVisibleTypes[_pmVisibleCount] = 0
-            _pmOptions[_pmVisibleCount] = AddToggleOption("B: " + ruleName, selected)
+            _pmOptions[_pmVisibleCount] = AddToggleOption("B: [" + ruleID + "] " + ruleName, selected)
         Else
             index = i - booleanCount
             ruleID = MCMData.GetNumericInstructionRuleID(index)
@@ -2767,7 +2804,7 @@ Function PMBuildCreatePage()
             EndIf
             selected = PMFindID(_pmNumericIDs, _pmNumericCount, ruleID) >= 0
             _pmVisibleTypes[_pmVisibleCount] = 1
-            _pmOptions[_pmVisibleCount] = AddToggleOption("N: " + ruleName, selected)
+            _pmOptions[_pmVisibleCount] = AddToggleOption("N: [" + ruleID + "] " + ruleName, selected)
         EndIf
         _pmVisibleIDs[_pmVisibleCount] = ruleID
         _pmVisibleCount += 1
@@ -3101,10 +3138,17 @@ Function PMSelectManagedOption(Int aiOption)
     ElseIf aiOption == _pmEdit && MCMData.GetManagedPackageName(_pmManagedSlot) != ""
         PMLoadManagedSelection()
     ElseIf aiOption == _pmManagedDelete && MCMData.GetManagedPackageName(_pmManagedSlot) != ""
-        If ShowMessage("Delete the managed package? Its rules will become standalone and remain unchanged.", True, "Delete", "Cancel")
+        If ShowMessage("Delete this managed package and all its Boolean and Numeric rules? The saved JSON file and API configurations will remain.", True, "Delete", "Cancel")
             If MCMData.DeleteManagedPackage(_pmManagedSlot)
                 _pmManagedSlot = 0
                 _pmPreviewPage = 0
+                If MCMData.PublishGlobalDefinitions()
+                    ShowMessage("Package and member rules deleted. Global definitions published.", False)
+                Else
+                    ShowMessage("Package deleted locally but publication failed. Rules paused. Retry Publish global changes.", False)
+                EndIf
+            Else
+                ShowMessage("Package deletion failed.", False)
             EndIf
         EndIf
     Else

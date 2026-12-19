@@ -245,6 +245,7 @@ Function UpdateValue()
 
 
     Debug.Trace("[PSF] Player API Adapter Health = " + _health)
+    Debug.Trace("[PSF] Player API Adapter Health Percentage = " + player.GetActorValuePercentage("Health"))
 
 
     ;--------------------------------------------------------------------------

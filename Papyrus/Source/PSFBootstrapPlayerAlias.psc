@@ -14,7 +14,11 @@ Function StartBootstrap()
     if bootstrap != None
         Debug.Trace("[PSF STARTUP] Player alias triggering Bootstrap.")
         bootstrap.Initialize()
+        bootstrap.ResetKeyInputAdapter()
+        bootstrap.ResetMovementProvider()
     else
         Debug.Trace("[PSF STARTUP] Bootstrap reference unavailable.")
     endif
 EndFunction
+
+
