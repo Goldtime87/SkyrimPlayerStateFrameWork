@@ -1,7 +1,7 @@
 # Argus Player State Framework — v0.2.0 Beta
 Mature Content Notice
 
-Argus Player State Framework - v0.2.0 Beta is intended for mature audiences and may include strong language, profanity and mature dialogue themes. User-created dialogue packs may contain additional mature content.
+Argus Player State Framework - v0.2.0 Beta is intended for mature audiences and may include strong language, profanity and mature dialogue themes. User-created catalogues may contain additional mature content.
 
 Argus lets you build gameplay automation in Skyrim through the Mod Configuration Menu (MCM). Monitor a player state or API input, define a condition and choose an action. No voice mod or Persona installation is required by Argus itself.
 
