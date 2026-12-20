@@ -11472,7 +11472,7 @@ Function SaveConfiguredAPIAction()
 
     if !EnsureAPIActionConfigurationReady()
 
-        Debug.Notification("[PSF] API Action configuration unavailable.")
+        ShowMessage("Argus: API Action configuration unavailable. Check PSF_APIActions.json and Papyrus log.", False)
         return
 
     endif
@@ -11480,6 +11480,7 @@ Function SaveConfiguredAPIAction()
     Int entry = BuildAPIActionEntry()
 
     if entry <= 0
+        ShowMessage("Argus: Invalid action configuration. Check function, target, arguments and name.", False)
         return
     endif
 
@@ -11493,7 +11494,7 @@ Function SaveConfiguredAPIAction()
 
         if !updated
 
-            Debug.Notification("[PSF] Failed to update API Action.")
+            ShowMessage("Argus: Failed to update API Action. Check Papyrus log.", False)
             return
 
         endif
@@ -11511,7 +11512,7 @@ Function SaveConfiguredAPIAction()
 
         if newID < 10000
 
-            Debug.Notification("[PSF] Failed to save API Action.")
+            ShowMessage("Argus: Failed to save API Action. Check Papyrus log.", False)
             return
 
         endif

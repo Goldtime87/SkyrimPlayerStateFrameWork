@@ -525,8 +525,7 @@ Bool Function LoadConfigurationH9B2Core()
     String configPath = GetConfigurationPath()
 
     If !JContainers.fileExistsAtPath(configPath)
-        _loadFailed = True
-        Return False
+        Return CreateInitialConfigurationH9B2Core()
     EndIf
 
     Int loadedConfig = JValue.readFromFile(configPath)
@@ -590,37 +589,45 @@ EndFunction
 
 Bool Function CreateInitialConfigurationH9B2Core()
 
-    If !_initialized
-        Debug.Trace("[PSF][APIActionConfig] ERROR: Manager not initialized.")
-        Return False
-    EndIf
-
-    If _loadFailed
-        Debug.Trace("[PSF][APIActionConfig] ERROR: Cannot create configuration after failed load.")
-        Return False
-    EndIf
-
-    If _configurationReady
-        Debug.Trace("[PSF][APIActionConfig] Configuration already ready.")
-        Return False
-    EndIf
-
     String configPath = GetConfigurationPath()
 
     If JContainers.fileExistsAtPath(configPath)
-        Debug.Trace("[PSF][APIActionConfig] ERROR: Configuration file already exists.")
+        Debug.Trace("[ACTION CONFIG INIT] Existing file preserved.")
         Return False
     EndIf
 
-    If !ValidateConfiguration(_configuration)
-        Debug.Trace("[PSF][APIActionConfig] ERROR: Initial configuration invalid.")
+    _configurationReady = False
+
+    If !_initialized || !ValidateConfiguration(_configuration)
+        _loadFailed = True
+        Debug.Trace("[ACTION CONFIG INIT] FAILED: Invalid configuration.")
+        Return False
+    EndIf
+
+    If JMap.getObj(_configuration, "information") != _information || JMap.getObj(_configuration, "actions") != _actions
+        _loadFailed = True
+        Debug.Trace("[ACTION CONFIG INIT] FAILED: Invalid references.")
+        Return False
+    EndIf
+
+    If GetActionCount() != 0 || GetNextActionID() != FirstAPIActionID
+        _loadFailed = True
+        Debug.Trace("[ACTION CONFIG INIT] FAILED: Existing action data; restore missing JSON.")
         Return False
     EndIf
 
     _loadFailed = False
     _configurationReady = True
 
-    Debug.Trace("[PSF][APIActionConfig] Initial configuration prepared.")
+    If !SaveConfiguration()
+        _configurationReady = False
+        _loadFailed = True
+        Debug.Trace("[ACTION CONFIG INIT] FAILED: Cannot write or verify JSON.")
+        Return False
+    EndIf
+
+    Debug.Trace("[ACTION CONFIG INIT] Created and verified empty action database.")
+
     Return True
 
 EndFunction

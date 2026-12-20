@@ -1,3 +1,16 @@
+## v0.2.1 Beta - Maintenance Hotfix (20 December 2026)
+
+- Fixed first-time API Action configuration initialization.
+- Automatically creates and verifies a missing API action database.
+- Fixed a failure preventing new users from saving API actions.
+- Added visible error messages for failed action saves and updates.
+- Includes the reduced API catalogue and matching search index.
+- Retained existing API configurations, action IDs and diagnostics.
+- Tested fresh installation, first action creation, package import,
+  keyboard configuration and persistence after restarting Skyrim.
+- Distributed as a maintenance update requiring v0.2.0 Beta.
+
+---
 # Argus Player State Framework — v0.2.0 Beta
 
 19 December 2026 · v0.2.0-beta (preceded by v0.1.0 Beta RC1E). Merge into the existing changelog rather than replacing earlier history.
