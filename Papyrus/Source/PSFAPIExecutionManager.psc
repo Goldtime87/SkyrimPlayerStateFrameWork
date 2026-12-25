@@ -31,6 +31,8 @@ Int _asyncTestRequestID = 0
 Int _asyncTestPollCount = 0
 
 Bool Function BridgeIsReady() Global Native
+String Function InspectGlobalAPISignature(String asScript, String asFunction) Global Native
+String Function InspectInstanceAPISignature(String asScript, String asFunction) Global Native
 String Function GetRuntimeSessionID() Global Native
 Int Function BeginAPIRequest(Int aiDefinitionID, String asParameter) Global Native
 Int Function BeginGenericAPIRequest(String asPayload) Global Native

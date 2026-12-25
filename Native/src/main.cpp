@@ -3206,6 +3206,171 @@ std::int32_t NativeAPISearchGetFunctionLocalIndex(
     return g_nativeAPIFunctions[index].functionIndex;
 }
 
+static std::string DescribeAPIType(
+    const RE::BSScript::TypeInfo& type)
+{
+    using Raw = RE::BSScript::TypeInfo::RawType;
+
+    if (type.IsArray()) return "";
+
+    switch (type.GetRawType()) {
+        case Raw::kNone:   return "None";
+        case Raw::kInt:    return "Int";
+        case Raw::kFloat:  return "Float";
+        case Raw::kBool:   return "Bool";
+        case Raw::kString: return "String";
+        default: break;
+    }
+
+    if (type.IsObject()) {
+        auto* objectType = type.GetTypeInfo();
+
+        if (objectType && objectType->GetName()) {
+            return objectType->GetName();
+        }
+    }
+
+    return "";
+}
+
+static std::string NativeInspectGlobalAPISignature(
+    RE::StaticFunctionTag*,
+    std::string scriptName,
+    std::string functionName)
+{
+    if (scriptName.empty() || functionName.empty()) {
+        return "";
+    }
+
+    auto* vm =
+        RE::BSScript::Internal::VirtualMachine::GetSingleton();
+
+    if (!vm) return "";
+
+    RE::BSTSmartPointer<RE::BSScript::ObjectTypeInfo> info;
+
+    if (!vm->GetScriptObjectType(
+            RE::BSFixedString(scriptName), info) ||
+        !info || !info->IsLinkedValid()) {
+        return "";
+    }
+
+    const auto count = info->GetNumGlobalFuncs();
+
+    if (count == 0) return "";
+
+    const auto* functions = info->GetGlobalFuncIter();
+
+    if (!functions) return "";
+
+    for (std::uint32_t i = 0; i < count; ++i) {
+
+        const auto& fn = functions[i].func;
+
+        if (!fn ||
+            fn->GetName() != RE::BSFixedString(functionName) ||
+            !fn->GetIsStatic()) {
+            continue;
+        }
+
+        auto returnType = DescribeAPIType(fn->GetReturnType());
+
+        if (returnType.empty()) return "";
+
+        std::string signature =
+            "G|" + returnType + "|" +
+            std::to_string(fn->GetParamCount());
+
+        for (std::uint32_t p = 0;
+             p < fn->GetParamCount(); ++p) {
+
+            RE::BSFixedString paramName;
+            RE::BSScript::TypeInfo paramType;
+
+            fn->GetParam(p, paramName, paramType);
+
+            auto kind = DescribeAPIType(paramType);
+
+            if (kind.empty()) return "";
+
+            signature += "|" + kind;
+        }
+
+        return signature;
+    }
+
+    return "";
+}
+
+static std::string NativeInspectInstanceAPISignature(
+    RE::StaticFunctionTag*,
+    std::string scriptName,
+    std::string functionName)
+{
+    if (scriptName.empty() || functionName.empty()) {
+        return "";
+    }
+
+    auto* vm =
+        RE::BSScript::Internal::VirtualMachine::GetSingleton();
+
+    if (!vm) return "";
+
+    RE::BSTSmartPointer<RE::BSScript::ObjectTypeInfo> info;
+
+    if (!vm->GetScriptObjectType(
+            RE::BSFixedString(scriptName), info) ||
+        !info || !info->IsLinkedValid()) {
+        return "";
+    }
+
+    const auto count = info->GetNumMemberFuncs();
+
+    if (count == 0) return "";
+
+    const auto* functions = info->GetMemberFuncIter();
+
+    if (!functions) return "";
+
+    for (std::uint32_t i = 0; i < count; ++i) {
+
+        const auto& fn = functions[i].func;
+
+        if (!fn ||
+            fn->GetName() != RE::BSFixedString(functionName) ||
+            fn->GetIsStatic()) {
+            continue;
+        }
+
+        auto returnType = DescribeAPIType(fn->GetReturnType());
+
+        if (returnType.empty()) return "";
+
+        std::string signature =
+            "I|" + returnType + "|" +
+            std::to_string(fn->GetParamCount());
+
+        for (std::uint32_t p = 0;
+             p < fn->GetParamCount(); ++p) {
+
+            RE::BSFixedString paramName;
+            RE::BSScript::TypeInfo paramType;
+
+            fn->GetParam(p, paramName, paramType);
+
+            auto kind = DescribeAPIType(paramType);
+
+            if (kind.empty()) return "";
+
+            signature += "|" + kind;
+        }
+
+        return signature;
+    }
+
+    return "";
+}
+
 bool RegisterPapyrusFunctions(RE::BSScript::IVirtualMachine* vm)
 {
     if (!vm) {
@@ -3232,6 +3397,8 @@ bool RegisterPapyrusFunctions(RE::BSScript::IVirtualMachine* vm)
     vm->RegisterFunction("GetFunctionScriptIndex", "PSFAPISearch", NativeAPISearchGetFunctionScriptIndex);
     vm->RegisterFunction("GetFunctionLocalIndex", "PSFAPISearch", NativeAPISearchGetFunctionLocalIndex);
 
+    vm->RegisterFunction("InspectGlobalAPISignature", "PSFAPIExecutionManager", NativeInspectGlobalAPISignature);
+    vm->RegisterFunction("InspectInstanceAPISignature", "PSFAPIExecutionManager", NativeInspectInstanceAPISignature);
     vm->RegisterFunction("BeginAPIRequest", "PSFAPIExecutionManager", BeginAPIRequest);
     vm->RegisterFunction("BeginGenericAPIRequest", "PSFAPIExecutionManager", BeginGenericAPIRequest);
     vm->RegisterFunction("BeginQueuedGenericAPIRequest", "PSFAPIExecutionManager", BeginQueuedGenericAPIRequest);

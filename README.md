@@ -1,7 +1,7 @@
-# Argus Player State Framework — v0.2.0 Beta
+# Argus Player State Framework — v0.2.2 Beta
 Mature Content Notice
 
-Argus Player State Framework - v0.2.0 Beta is intended for mature audiences and may include strong language, profanity and mature dialogue themes. User-created catalogues may contain additional mature content.
+Argus Player State Framework - v0.2.2 Beta is intended for mature audiences and may include strong language, profanity and mature dialogue themes. User-created catalogues may contain additional mature content.
 
 Argus lets you build gameplay automation in Skyrim through the Mod Configuration Menu (MCM). Monitor a player state or API input, define a condition and choose an action. No voice mod or Persona installation is required by Argus itself.
 
@@ -10,6 +10,8 @@ Argus lets you build gameplay automation in Skyrim through the Mod Configuration
 - Built-in player states, movement, weapon state and configurable keyboard inputs.
 - Searchable Papyrus API catalogue and native game-record argument catalogue.
 - Reusable saved Boolean and Numeric API inputs and API actions.
+- Live runtime signature validation for eligible saved and imported APIs missing from the local catalogue.
+- Portable API packages with verified persistent reference arguments and reference-aware duplicate matching.
 - Boolean conditions with an **Inverted Value** option, six numeric comparisons and three numeric change operators.
 - One-time or recurring execution for eligible conditions.
 - Separate rule names, notification text, debug-log notifications and HUD notifications.

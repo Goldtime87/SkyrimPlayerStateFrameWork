@@ -1,5 +1,9 @@
 Scriptname PSFAPIAdapter extends PSFAdapter
 
+Bool _startupRegistrationInProgress = False
+
+String _pollingStartupSession = ""
+
 ;==============================================================================
 ; Player State Framework (PSF)
 ;
@@ -58,14 +62,19 @@ Event OnInit()
 
     Debug.Trace("[PSF] API Adapter starting.")
 
-    RegisterSelf()
-
-    ; Ensure the update cycle starts even when registration succeeds immediately.
-    RegisterForSingleUpdate(1.0)
+    EnsurePollingStartup()
 
 EndEvent
 
 Event OnUpdate()
+
+    if !IsRunning()
+        return
+    endif
+
+    if _startupRegistrationInProgress
+        return
+    endif
 
     if !IsRegistered()
         RegisterSelf()
@@ -1068,7 +1077,15 @@ String Function ValidateRuntimeAPIEntryResolved(Int aiEntry, Bool abStaticAlread
     String targetMode = JMap.getStr(aiEntry, "targetMode")
 
     ; Static validation is reusable until the configuration or catalogue changes.
-    if !abStaticAlreadyValidated
+    if !abStaticAlreadyValidated && RequiresLiveInputSignature(aiEntry, ServiceHub.GetAPIManager())
+
+        String liveError = ValidateLiveInputSignature(aiEntry)
+
+        if liveError != ""
+            return liveError
+        endif
+
+    elseif !abStaticAlreadyValidated
 
         PSFAPIManager metadata = ServiceHub.GetAPIManager()
 
@@ -1400,5 +1417,204 @@ Function ResetHotkeyRuntime()
     _hotkeyPending = new Int[100]
 
     PSFLogging.WriteLog(7, "[ARGUS HOTKEY] Runtime session reset.")
+
+EndFunction
+
+
+;==============================================================================
+; LIVE GLOBAL API INPUT VALIDATION
+;==============================================================================
+
+Bool Function RequiresLiveGlobalInputSignature(Int aiEntry, PSFAPIManager akMetadata) Global
+    if JMap.getStr(aiEntry, "targetMode") != "G"
+        return False
+    endif
+    return RequiresLiveInputSignature(aiEntry, akMetadata)
+EndFunction
+
+Bool Function RequiresLiveInputSignature(Int aiEntry, PSFAPIManager akMetadata) Global
+
+    String mode = JMap.getStr(aiEntry, "targetMode")
+
+    if mode != "G" && mode != "I"
+        return False
+    endif
+
+    if akMetadata == None || !akMetadata.IsReady()
+        return False
+    endif
+
+    Int scriptObject = akMetadata.FindScript(JMap.getStr(aiEntry, "script"))
+
+    if scriptObject <= 0
+        return True
+    endif
+
+    return akMetadata.FindFunction(scriptObject, JMap.getStr(aiEntry, "function")) <= 0
+
+EndFunction
+
+
+String Function BuildLiveGlobalInputSignature(Int aiEntry) Global
+    if JMap.getStr(aiEntry, "targetMode") != "G"
+        return ""
+    endif
+    return BuildLiveInputSignature(aiEntry)
+EndFunction
+
+String Function BuildLiveInputSignature(Int aiEntry) Global
+
+    if !JValue.isMap(aiEntry)
+        return ""
+    endif
+
+    String mode = JMap.getStr(aiEntry, "targetMode")
+    String targetScript = JMap.getStr(aiEntry, "script")
+
+    if mode == "G"
+
+        if JMap.getStr(aiEntry, "targetFormID") != "0" || JMap.hasKey(aiEntry, "targetPlugin")
+            return ""
+        endif
+
+    elseif mode == "I"
+
+        if targetScript != "Actor" && targetScript != "ObjectReference"
+            return ""
+        endif
+
+        if JMap.valueType(aiEntry, "targetPlugin") != 6 || JMap.getStr(aiEntry, "targetPlugin") == ""
+            return ""
+        endif
+
+        String targetID = JMap.getStr(aiEntry, "targetFormID")
+
+        if targetID == "" || targetID == "0"
+            return ""
+        endif
+
+    else
+        return ""
+    endif
+
+    String kind = JMap.getStr(aiEntry, "returnType")
+
+    if kind != "Bool" && kind != "Int" && kind != "Float"
+        return ""
+    endif
+
+    Int args = JMap.getObj(aiEntry, "arguments")
+
+    if !JValue.isArray(args)
+        return ""
+    endif
+
+    Int count = JArray.count(args)
+    String signature = mode + "|" + kind + "|" + count
+    Int i = 0
+
+    While i < count
+
+        Int arg = JArray.getObj(args, i)
+
+        if !JValue.isMap(arg)
+            return ""
+        endif
+
+        kind = JMap.getStr(arg, "type")
+
+        if kind != "Int" && kind != "Float" && kind != "Bool" && kind != "String" && kind != "Spell" && kind != "Form" && kind != "Perk" && kind != "Faction" && kind != "Actor" && kind != "ObjectReference"
+            return ""
+        endif
+
+        signature += "|" + kind
+        i += 1
+
+    EndWhile
+
+    return signature
+
+EndFunction
+
+
+String Function ValidateLiveGlobalInputSignature(Int aiEntry) Global
+    if JMap.getStr(aiEntry, "targetMode") != "G"
+        return "Global invocation required"
+    endif
+    return ValidateLiveInputSignature(aiEntry)
+EndFunction
+
+String Function ValidateLiveInputSignature(Int aiEntry) Global
+
+    if !PSFAPIExecutionManager.BridgeIsReady()
+        return "Native API bridge unavailable"
+    endif
+
+    String expected = BuildLiveInputSignature(aiEntry)
+
+    if expected == ""
+        return "Unsupported live API input definition"
+    endif
+
+    String liveScriptName = JMap.getStr(aiEntry, "script")
+    String functionName = JMap.getStr(aiEntry, "function")
+    String actual = ""
+
+    if JMap.getStr(aiEntry, "targetMode") == "G"
+        actual = PSFAPIExecutionManager.InspectGlobalAPISignature(liveScriptName, functionName)
+    else
+        actual = PSFAPIExecutionManager.InspectInstanceAPISignature(liveScriptName, functionName)
+    endif
+
+    if actual != expected
+        PSFLogging.WriteLog(6, "[LIVE API INPUT] FAILED: " + liveScriptName + "." + functionName + " Expected=" + expected + " Actual=" + actual)
+        return "Live API input signature mismatch"
+    endif
+
+    PSFLogging.WriteLog(6, "[LIVE API INPUT] PASS: " + liveScriptName + "." + functionName)
+
+    return ""
+
+EndFunction
+
+
+Function EnsurePollingStartup()
+
+    if !IsRunning()
+        return
+    endif
+
+    String currentSession = PSFAPIExecutionManager.GetRuntimeSessionID()
+
+    if currentSession == ""
+        RegisterForSingleUpdate(1.0)
+        return
+    endif
+
+    if _pollingStartupSession == currentSession
+        return
+    endif
+
+    _pollingStartupSession = currentSession
+    _startupRegistrationInProgress = True
+
+    Debug.Trace("[API STARTUP] Preparing adapter registration.")
+
+    if !IsRegistered()
+        RegisterSelf()
+    endif
+
+    if IsRegistered() && !IsInitialized()
+        Initialize()
+    endif
+
+    Debug.Trace("[API STARTUP] Registered = " + IsRegistered())
+    Debug.Trace("[API STARTUP] Initialized = " + IsInitialized())
+
+    _startupRegistrationInProgress = False
+
+    Debug.Trace("[API STARTUP] Scheduling API Adapter update.")
+
+    RegisterForSingleUpdate(1.0)
 
 EndFunction

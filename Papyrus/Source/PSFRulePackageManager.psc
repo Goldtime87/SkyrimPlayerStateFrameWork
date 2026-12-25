@@ -3113,7 +3113,40 @@ String Function RCArgSignature(Int arg)
     ElseIf kind == "Form" || kind == "Perk" || kind == "Faction"
         value = JMap.getStr(arg, "formValue")
     ElseIf kind == "Actor" || kind == "ObjectReference"
-        value = JMap.getInt(arg, "referenceMode") as String
+        Int refMode = JMap.getInt(arg, "referenceMode")
+        value = refMode as String
+
+        If refMode == 3
+
+            ObjectReference specificRef = JMap.getForm(arg, "referenceForm") as ObjectReference
+
+            String refPlugin = ""
+            String refLocalID = ""
+
+            If specificRef != None && MCMData != None
+
+                PSFServiceHub hub = MCMData.RCGetHub()
+
+                If hub != None
+
+                    PSFAPIExecutionManager exec = hub.GetAPIExecutionManager()
+
+                    If exec != None
+                        refPlugin = exec.GetPersistentReferencePlugin(specificRef)
+                        refLocalID = exec.GetPersistentReferenceLocalID(specificRef)
+                    EndIf
+
+                EndIf
+
+            EndIf
+
+            If refPlugin != "" && refLocalID != ""
+                value += "|" + refPlugin + "|" + refLocalID
+            Else
+                value += "|UNRESOLVED"
+            EndIf
+
+        EndIf
     EndIf
     Return kind + ":" + StringUtil.GetLength(value) + ":" + value
 EndFunction
@@ -3169,7 +3202,7 @@ Bool Function RCValidateEntry(Int entry, Bool abIsAction)
     PSFAPIExecutionManager exec = hub.GetAPIExecutionManager()
     PSFAPIConfigurationManager inputs = hub.GetAPIConfigurationManager()
     PSFAPIActionConfigurationManager actions = hub.GetAPIActionConfigurationManager()
-    If meta == None || exec == None || inputs == None || actions == None
+    If exec == None || inputs == None || actions == None
         Return RCExportReject("API metadata or configuration manager unavailable.")
     EndIf
     Int idValue = JMap.getInt(entry, "id", -1)
@@ -3186,71 +3219,201 @@ Bool Function RCValidateEntry(Int entry, Bool abIsAction)
     EndIf
     String sTargetScript = JMap.getStr(entry, "script")
     String functionName = JMap.getStr(entry, "function")
-    ; ResolveAPIFunction returns a rule classification, not a catalogue handle.
-    If !meta.IsReady()
-        Return RCExportReject("API catalogue is not ready.")
-    EndIf
-    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] FindScript start: " + sTargetScript)
-    Int targetScriptObject = meta.FindScript(sTargetScript)
-    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] FindScript returned=" + targetScriptObject)
-    If targetScriptObject <= 0
-        Return RCExportReject("API script not found: " + sTargetScript)
-    EndIf
-    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] FindFunction start: " + functionName)
-    Int fn = meta.FindFunction(targetScriptObject, functionName)
-    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] FindFunction returned=" + fn)
-    If fn <= 0
-        Return RCExportReject("API function not found: " + sTargetScript + "." + functionName)
-    EndIf
-    String returnKind = meta.GetFunctionReturnType(fn)
-    If abIsAction && (returnKind == "Void" || returnKind == "")
-        returnKind = "None"
-    EndIf
-    If returnKind != JMap.getStr(entry, "returnType")
-        Return RCExportReject("API return type mismatch: " + returnKind + " vs " + JMap.getStr(entry, "returnType"))
-    EndIf
-    If !abIsAction
-        PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Eligibility check started")
-        String eligibilityError = meta.GetRuntimeAPIEligibilityError(sTargetScript, fn)
-        PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Eligibility result=" + eligibilityError)
-        If eligibilityError != ""
-            Return RCExportReject("API input not supported: " + sTargetScript + "." + functionName + " - " + eligibilityError)
-        EndIf
-    EndIf
-    PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Checking invocation and target")
     String mode = JMap.getStr(entry, "targetMode")
-    If meta.IsFunctionGlobal(fn)
-        If mode != "G"
-            Return RCExportReject("Global API function requires global target mode.")
+    Bool useLiveSignature = abIsAction && mode == "G"
+
+    If abIsAction && mode == "I"
+        If meta == None || !meta.IsReady()
+            useLiveSignature = True
+        Else
+            Int instanceScriptObject = meta.FindScript(sTargetScript)
+            If instanceScriptObject <= 0
+                useLiveSignature = True
+            ElseIf meta.FindFunction(instanceScriptObject, functionName) <= 0
+                useLiveSignature = True
+            EndIf
         EndIf
-    ElseIf mode != "I" || JMap.getStr(entry, "targetPlugin") == "" || exec.ResolveSavedAPIActionTarget(entry) == None
-        Return RCExportReject("API instance target could not be resolved: " + JMap.getStr(entry, "targetPlugin") + ":" + JMap.getStr(entry, "targetFormID"))
-    ElseIf !abIsAction
-        ObjectReference inputTarget = exec.ResolveSavedAPIInputTarget(entry)
-        If inputTarget == None
-            Return RCExportReject("API input instance target could not be resolved.")
+    EndIf
+
+    If !abIsAction && PSFAPIAdapter.RequiresLiveInputSignature(entry, meta)
+        useLiveSignature = True
+    EndIf
+    String liveSignature = ""
+    Int fn = 0
+
+    If useLiveSignature
+
+        If !abIsAction && PSFAPIAdapter.BuildLiveInputSignature(entry) == ""
+            Debug.Trace("[LIVE EXPORT CHECK] ID=" + idValue + " API=" + sTargetScript + "." + functionName)
+            Debug.Trace("[LIVE EXPORT CHECK] Mode=" + mode + " Return=" + JMap.getStr(entry, "returnType"))
+            Debug.Trace("[LIVE EXPORT CHECK] Target=" + JMap.getStr(entry, "targetFormID"))
+            Debug.Trace("[LIVE EXPORT CHECK] Plugin=" + JMap.getStr(entry, "targetPlugin"))
+            Debug.Trace("[LIVE EXPORT CHECK] HasPlugin=" + JMap.hasKey(entry, "targetPlugin"))
+            Debug.Trace("[LIVE EXPORT CHECK] PluginType=" + JMap.valueType(entry, "targetPlugin"))
+
+            Int diagArgs = JMap.getObj(entry, "arguments")
+            Debug.Trace("[LIVE EXPORT CHECK] ArgumentsArray=" + JValue.isArray(diagArgs))
+
+            If JValue.isArray(diagArgs)
+                Int diagIndex = 0
+                Int diagCount = JArray.count(diagArgs)
+
+                Debug.Trace("[LIVE EXPORT CHECK] ArgumentCount=" + diagCount)
+
+                While diagIndex < diagCount
+                    Debug.Trace("[LIVE EXPORT CHECK] Arg=" + diagIndex + " Type=" + JMap.getStr(JArray.getObj(diagArgs, diagIndex), "type"))
+                    diagIndex += 1
+                EndWhile
+            EndIf
+
+            Return RCExportReject("Unsupported live API input definition. ID=" + idValue + " " + sTargetScript + "." + functionName)
         EndIf
-        If sTargetScript == "Actor" && (inputTarget as Actor) == None
-            Return RCExportReject("API input target is not an Actor.")
+
+        If !PSFAPIExecutionManager.BridgeIsReady()
+            Return RCExportReject("Native API bridge unavailable.")
+        EndIf
+
+        If mode == "G"
+            If JMap.getStr(entry, "targetFormID") != "0" || JMap.getStr(entry, "targetPlugin") != ""
+                Return RCExportReject("Invalid global API target.")
+            EndIf
+            liveSignature = PSFAPIExecutionManager.InspectGlobalAPISignature(sTargetScript, functionName)
+
+        ElseIf mode == "I"
+            If sTargetScript != "Actor" && sTargetScript != "ObjectReference" && sTargetScript != "Spell"
+                Return RCExportReject("Unsupported live instance target type.")
+            EndIf
+            If JMap.getStr(entry, "targetPlugin") == ""
+                Return RCExportReject("Persistent instance target required.")
+            EndIf
+            If exec.ResolveSavedAPIActionTarget(entry) == None
+                Return RCExportReject("Instance target could not be resolved.")
+            EndIf
+            If !abIsAction
+
+                ObjectReference liveInputTarget = exec.ResolveSavedAPIInputTarget(entry)
+
+                If liveInputTarget == None
+                    Return RCExportReject("Live instance input target could not be resolved.")
+                EndIf
+
+                If sTargetScript == "Actor" && (liveInputTarget as Actor) == None
+                    Return RCExportReject("Live instance input requires an Actor.")
+                EndIf
+
+            EndIf
+
+            liveSignature = PSFAPIExecutionManager.InspectInstanceAPISignature(sTargetScript, functionName)
+
+        Else
+            Return RCExportReject("Unsupported live invocation mode.")
+        EndIf
+
+        PSFLogging.WriteLog(6, "[LIVE API IMPORT] " + sTargetScript + "." + functionName + " = " + liveSignature)
+
+        If liveSignature == ""
+            Return RCExportReject("Live API function unavailable: " + sTargetScript + "." + functionName)
+        EndIf
+
+    Else
+
+        ; ResolveAPIFunction returns a rule classification, not a catalogue handle.
+        If meta == None || !meta.IsReady()
+            Return RCExportReject("API catalogue is not ready.")
+        EndIf
+        PSFLogging.WriteLog(6, "[ARGUS RC DIAG] FindScript start: " + sTargetScript)
+        Int targetScriptObject = meta.FindScript(sTargetScript)
+        PSFLogging.WriteLog(6, "[ARGUS RC DIAG] FindScript returned=" + targetScriptObject)
+        If targetScriptObject <= 0
+            Return RCExportReject("API script not found: " + sTargetScript)
+        EndIf
+        PSFLogging.WriteLog(6, "[ARGUS RC DIAG] FindFunction start: " + functionName)
+        fn = meta.FindFunction(targetScriptObject, functionName)
+        PSFLogging.WriteLog(6, "[ARGUS RC DIAG] FindFunction returned=" + fn)
+        If fn <= 0
+            Return RCExportReject("API function not found: " + sTargetScript + "." + functionName)
+        EndIf
+        String returnKind = meta.GetFunctionReturnType(fn)
+        If abIsAction && (returnKind == "Void" || returnKind == "")
+            returnKind = "None"
+        EndIf
+        If returnKind != JMap.getStr(entry, "returnType")
+            Return RCExportReject("API return type mismatch: " + returnKind + " vs " + JMap.getStr(entry, "returnType"))
+        EndIf
+        If !abIsAction
+            PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Eligibility check started")
+            String eligibilityError = meta.GetRuntimeAPIEligibilityError(sTargetScript, fn)
+            PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Eligibility result=" + eligibilityError)
+            If eligibilityError != ""
+                Return RCExportReject("API input not supported: " + sTargetScript + "." + functionName + " - " + eligibilityError)
+            EndIf
+        EndIf
+        PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Checking invocation and target")
+
+        If meta.IsFunctionGlobal(fn)
+            If mode != "G"
+                Return RCExportReject("Global API function requires global target mode.")
+            EndIf
+        ElseIf mode != "I" || JMap.getStr(entry, "targetPlugin") == "" || exec.ResolveSavedAPIActionTarget(entry) == None
+            Return RCExportReject("API instance target could not be resolved: " + JMap.getStr(entry, "targetPlugin") + ":" + JMap.getStr(entry, "targetFormID"))
+        ElseIf !abIsAction
+            ObjectReference inputTarget = exec.ResolveSavedAPIInputTarget(entry)
+            If inputTarget == None
+                Return RCExportReject("API input instance target could not be resolved.")
+            EndIf
+            If sTargetScript == "Actor" && (inputTarget as Actor) == None
+                Return RCExportReject("API input target is not an Actor.")
+            EndIf
         EndIf
     EndIf
     PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Target checks passed; checking arguments")
     Int args = JMap.getObj(entry, "arguments")
-    If JArray.count(args) != meta.GetParameterCount(fn)
-        Return RCExportReject("API argument count differs from catalogue for " + functionName)
+    String expectedSignature = mode + "|" + JMap.getStr(entry, "returnType") + "|" + JArray.count(args)
+
+    If !useLiveSignature
+        If JArray.count(args) != meta.GetParameterCount(fn)
+            Return RCExportReject("API argument count differs from catalogue for " + functionName)
+        EndIf
     EndIf
     Int i = 0
     While i < JArray.count(args)
         Int arg = JArray.getObj(args, i)
         String kind = JMap.getStr(arg, "type")
-        Int param = meta.GetParameterByIndex(fn, i)
-        If kind != meta.GetParameterType(param)
-            Return RCExportReject("API argument type mismatch at index " + i + ": " + kind + " vs " + meta.GetParameterType(param))
+        If useLiveSignature
+            expectedSignature += "|" + kind
+        Else
+            Int param = meta.GetParameterByIndex(fn, i)
+            If kind != meta.GetParameterType(param)
+                Return RCExportReject("API argument type mismatch at index " + i + ": " + kind + " vs " + meta.GetParameterType(param))
+            EndIf
         EndIf
         If kind == "Actor" || kind == "ObjectReference"
-            ; Reference mode 3 embeds a save/load-order-specific Form. Refuse it.
+            ; Verify mode 3 action references against persistent plugin records.
             If JMap.getInt(arg, "referenceMode") == 3
-                Return RCExportReject("API reference argument uses a nonportable runtime FormID.")
+                If !abIsAction
+                    Return RCExportReject("Unsupported input reference mode.")
+                EndIf
+
+                ObjectReference portableReference = JMap.getForm(arg, "referenceForm") as ObjectReference
+
+                If portableReference == None
+                    Return RCExportReject("Saved API reference could not be resolved. ID=" + idValue)
+                EndIf
+
+                If kind == "Actor" && (portableReference as Actor) == None
+                    Return RCExportReject("Saved API reference is not an Actor. ID=" + idValue)
+                EndIf
+
+                String portablePlugin = exec.GetPersistentReferencePlugin(portableReference)
+                String portableLocalID = exec.GetPersistentReferenceLocalID(portableReference)
+
+                If portablePlugin == "" || portableLocalID == ""
+                    Return RCExportReject("API reference is not plugin-backed. ID=" + idValue)
+                EndIf
+
+                If exec.ResolvePersistentAPIReference(portablePlugin, portableLocalID) != portableReference
+                    Return RCExportReject("Persistent API reference verification failed. ID=" + idValue)
+                EndIf
             EndIf
         ElseIf kind == "String"
             If StringUtil.Find(JMap.getStr(arg, "stringValue"), "|") >= 0
@@ -3267,6 +3430,15 @@ Bool Function RCValidateEntry(Int entry, Bool abIsAction)
         EndIf
         i += 1
     EndWhile
+    If useLiveSignature
+        If liveSignature != expectedSignature
+            PSFLogging.WriteLog(6, "[LIVE API IMPORT] FAILED: Expected=" + expectedSignature + " Actual=" + liveSignature)
+            Return RCExportReject("Live API signature mismatch: " + sTargetScript + "." + functionName)
+        EndIf
+
+        PSFLogging.WriteLog(6, "[LIVE API IMPORT] PASS: " + sTargetScript + "." + functionName)
+    EndIf
+
     PSFLogging.WriteLog(6, "[ARGUS RC DIAG] Entry validation passed: " + sTargetScript + "." + functionName)
     Return True
 EndFunction

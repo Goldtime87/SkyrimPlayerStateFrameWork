@@ -1278,6 +1278,9 @@ Bool Function LoadConfigurationInternal()
     ; Validate complete configuration
     ;----------------------------------------------------------------------
 
+    JValue.retain(loadedConfiguration, "PSFAPIConfigurationManager")
+    Debug.Trace("[API INPUT RETAIN] Root retained before validation.")
+
     If !ValidateConfiguration(loadedConfiguration)
 
         Debug.Trace("[PSF] API Configuration ERROR: Validation failed.")
@@ -1293,7 +1296,7 @@ Bool Function LoadConfigurationInternal()
     ; Retain new configuration before replacing active configuration
     ;----------------------------------------------------------------------
 
-    JValue.retain(loadedConfiguration, "PSFAPIConfigurationManager")
+    ; New configuration already retained before validation.
 
 
     ;----------------------------------------------------------------------

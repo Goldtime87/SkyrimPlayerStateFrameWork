@@ -50,6 +50,7 @@ EndEvent
 ; Called by OnUpdate; never waits synchronously for another quest.
 Function Initialize()
     if _initialized
+        EnsureAPIAdapterQuestRunning()
         return
     endif
 
@@ -171,6 +172,7 @@ Function Initialize()
     _initialized = True
     _initializationInProgress = False
     Debug.Trace("[PSF] Bootstrap completed. All managers ready.")
+    EnsureAPIAdapterQuestRunning()
 EndFunction
 
 ;==============================================================================
@@ -284,3 +286,43 @@ Function ResetMovementProvider()
 
 EndFunction
 
+
+
+;==============================================================================
+; CORE API ADAPTER STARTUP RECOVERY
+;==============================================================================
+
+Function EnsureAPIAdapterQuestRunning()
+
+    PSFAPIAdapter apiAdapter = Game.GetFormFromFile(0x940C, "PSF_Framework.esp") as PSFAPIAdapter
+
+    if apiAdapter == None
+        Debug.Trace("[API STARTUP] ERROR: API Adapter quest unavailable.")
+        return
+    endif
+
+    if apiAdapter.IsRunning()
+        Debug.Trace("[API STARTUP] API Adapter quest already running.")
+        apiAdapter.EnsurePollingStartup()
+        return
+    endif
+
+    if !apiAdapter.IsStarting()
+
+        Debug.Trace("[API STARTUP] Starting stopped API Adapter quest.")
+
+        Bool started = apiAdapter.Start()
+
+        Debug.Trace("[API STARTUP] Start result = " + started)
+
+    endif
+
+    if !apiAdapter.IsRunning()
+        RegisterForSingleUpdate(5.0)
+        Debug.Trace("[API STARTUP] Waiting for API Adapter quest.")
+    else
+        Debug.Trace("[API STARTUP] API Adapter quest running.")
+        apiAdapter.EnsurePollingStartup()
+    endif
+
+EndFunction

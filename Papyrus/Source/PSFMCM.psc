@@ -1,6 +1,8 @@
 
 ScriptName PSFMCM extends SKI_ConfigBase
 
+Int ArgusLiveActionEditorRoot = 0
+
 ;==============================================================================
 ; Player State Framework (PSF)
 ;------------------------------------------------------------------------------
@@ -2142,6 +2144,12 @@ String Function EncodeAPIActorFormID(Actor akTarget)
 EndFunction
 
 Function SaveNewAPIAdapter()
+
+    if !ValidateLiveInputEditorSelection()
+        ShowMessage("Live API signature changed or is unavailable.", False)
+        return
+    endif
+
     Debug.Trace("[PSF SAVE] SaveNewAPIAdapter entered")
     Int arguments = 0
     String apiScriptName = ""
@@ -2297,6 +2305,14 @@ Function SaveNewAPIAdapter()
 EndFunction
 
 Function ClearAPIAdapterEditor()
+
+    if ArgusLiveInputEditorRoot > 0
+        if JMap.getInt(ArgusLiveInputEditorRoot, "argusLiveEditor") == 1
+            JValue.release(ArgusLiveInputEditorRoot)
+        endif
+        ArgusLiveInputEditorRoot = 0
+    endif
+
     APIInputSearchScope = -1
 
     if APIInputSearchResults > 0
@@ -2325,6 +2341,7 @@ EndFunction
 Function LoadSelectedAPIAdapter()
     Int entry = 0
     Int loadedAdapterID = SelectedSavedAPIAdapterID
+    Int liveRoot = 0
     String apiScriptLabel = ""
     String functionName = ""
     Int scriptIndex = -1
@@ -2365,27 +2382,50 @@ Function LoadSelectedAPIAdapter()
         endif
         i += 1
     EndWhile
-    if scriptIndex < 0
-        Debug.Notification("[PSF] Saved script not in catalogue: " + apiScriptLabel)
-        return
+    if scriptIndex >= 0
+
+        i = 0
+
+        While i < APIManager.GetFunctionCount(scriptObject) && functionIndex < 0
+            candidateFunction = APIManager.GetFunctionByIndex(scriptObject, i)
+            if APIManager.GetFunctionName(candidateFunction) == functionName
+                functionIndex = i
+                functionObject = candidateFunction
+            endif
+            i += 1
+        EndWhile
+
     endif
-    i = 0
-    While i < APIManager.GetFunctionCount(scriptObject) && functionIndex < 0
-        candidateFunction = APIManager.GetFunctionByIndex(scriptObject, i)
-        if APIManager.GetFunctionName(candidateFunction) == functionName
-            functionIndex = i
-            functionObject = candidateFunction
+
+    if scriptIndex < 0 || functionIndex < 0
+
+        liveRoot = BuildLiveInputEditorMetadata(entry)
+
+        if liveRoot <= 0
+            ShowMessage("Saved API input is unavailable or has an incompatible live signature.", False)
+            return
         endif
-        i += 1
-    EndWhile
-    if functionIndex < 0
-        Debug.Notification("[PSF] Saved function not in catalogue: " + functionName)
-        return
+
+        scriptObject = liveRoot
+        functionObject = APIManager.GetFunctionByIndex(scriptObject, 0)
+
+        scriptIndex = -1
+        functionIndex = -1
+
+        if functionObject <= 0
+            JValue.release(liveRoot)
+            return
+        endif
+
     endif
+
     args = JMap.getObj(entry, "arguments")
 
     if !JValue.isArray(args)
         Debug.Notification("[PSF] Invalid saved argument array.")
+        if liveRoot > 0
+            JValue.release(liveRoot)
+        endif
         return
     endif
 
@@ -2393,6 +2433,9 @@ Function LoadSelectedAPIAdapter()
 
     if count < 0 || count > MaxAPIArguments || count != APIManager.GetParameterCount(functionObject)
         Debug.Notification("[PSF] Saved argument count mismatch.")
+        if liveRoot > 0
+            JValue.release(liveRoot)
+        endif
         return
     endif
 
@@ -2405,11 +2448,17 @@ Function LoadSelectedAPIAdapter()
 
         if parameter <= 0 || arg <= 0
             Debug.Notification("[PSF] Invalid saved argument.")
+            if liveRoot > 0
+                JValue.release(liveRoot)
+            endif
             return
         endif
 
         if APIManager.GetParameterType(parameter) != JMap.getStr(arg, "type")
             Debug.Notification("[PSF] Saved argument type mismatch.")
+            if liveRoot > 0
+                JValue.release(liveRoot)
+            endif
             return
         endif
 
@@ -2419,6 +2468,9 @@ Function LoadSelectedAPIAdapter()
 
     if APIManager.GetFunctionReturnType(functionObject) != JMap.getStr(entry, "returnType")
         Debug.Notification("[PSF] Saved return type mismatch.")
+        if liveRoot > 0
+            JValue.release(liveRoot)
+        endif
         return
     endif
 
@@ -2429,6 +2481,9 @@ Function LoadSelectedAPIAdapter()
 
         if targetMode != "G"
             Debug.Notification("[PSF] Saved invocation mode mismatch.")
+            if liveRoot > 0
+                JValue.release(liveRoot)
+            endif
             return
         endif
 
@@ -2436,6 +2491,9 @@ Function LoadSelectedAPIAdapter()
 
         if targetMode != "I"
             Debug.Notification("[PSF] Saved invocation mode mismatch.")
+            if liveRoot > 0
+                JValue.release(liveRoot)
+            endif
             return
         endif
 
@@ -2454,6 +2512,7 @@ Function LoadSelectedAPIAdapter()
     JValue.retain(entry)
 
     ClearAPIAdapterEditor()
+    ArgusLiveInputEditorRoot = liveRoot
     EditingAPIAdapterID = loadedAdapterID
     BooleanAPISelectedScriptIndex = scriptIndex
     BooleanAPISelectedScriptObject = scriptObject
@@ -2565,7 +2624,39 @@ Function ToggleSavedAPIAdapter()
     endif
 
     if enabled == 1
-        if APIManager == None || !APIManager.IsRuntimeAPIApproved(JMap.getStr(adapter, "script"), JMap.getStr(adapter, "function"))
+        Bool supported = False
+
+        if APIManager != None
+
+            if PSFAPIAdapter.RequiresLiveInputSignature(adapter, APIManager)
+
+                supported = PSFAPIAdapter.ValidateLiveInputSignature(adapter) == ""
+
+                if supported && JMap.getStr(adapter, "targetMode") == "I"
+
+                    supported = False
+
+                    if ServiceHub != None
+
+                        PSFAPIExecutionManager liveExecutionManager = ServiceHub.GetAPIExecutionManager()
+
+                        if liveExecutionManager != None
+                            supported = liveExecutionManager.ResolveSavedAPIInputTarget(adapter) != None
+                        endif
+
+                    endif
+
+                endif
+
+            else
+
+                supported = APIManager.IsRuntimeAPIApproved(JMap.getStr(adapter, "script"), JMap.getStr(adapter, "function"))
+
+            endif
+
+        endif
+
+        if !supported
             ShowMessage("This API input is not technically supported by the current runtime.", False)
             return
         endif
@@ -9920,6 +10011,11 @@ EndFunction
 
 Function ClearAPIActionEditor()
 
+    if ArgusLiveActionEditorRoot > 0
+        JValue.release(ArgusLiveActionEditorRoot)
+        ArgusLiveActionEditorRoot = 0
+    endif
+
     APIActionSearchScope = -1
 
     if APIActionSearchResults > 0
@@ -9992,6 +10088,9 @@ Event OnVersionUpdate(Int aVersion)
 EndEvent
 
 Event OnConfigOpen()
+
+
+
 
     if APIFavouritesObject > 0
         APIFavouritesObject = JValue.release(APIFavouritesObject)
@@ -10893,6 +10992,11 @@ EndFunction
 
 Bool Function ExecuteConfiguredAPIAction()
 
+    if !ValidateLiveActionEditorSelection()
+        Debug.Notification("[PSF] Live API action signature mismatch.")
+        return False
+    endif
+
     if APIManager == None || ServiceHub == None
         Debug.Notification("[PSF] API services unavailable.")
         return False
@@ -11328,6 +11432,11 @@ EndFunction
 
 Int Function BuildAPIActionEntry()
 
+    if !ValidateLiveActionEditorSelection()
+        Debug.Notification("[PSF] Live API action signature mismatch.")
+        return 0
+    endif
+
     if APIManager == None
         return 0
     endif
@@ -11723,7 +11832,12 @@ EndFunction
 
 Function LoadSelectedAPIAction()
 
+    Int liveRoot = 0
+
     if !EnsureAPIActionConfigurationReady() || APIManager == None
+        if liveRoot > 0
+            JValue.release(liveRoot)
+        endif
         return
     endif
 
@@ -11731,6 +11845,9 @@ Function LoadSelectedAPIAction()
 
     if entry <= 0
         Debug.Notification("[PSF] Select a saved action.")
+        if liveRoot > 0
+            JValue.release(liveRoot)
+        endif
         return
     endif
 
@@ -11744,37 +11861,68 @@ Function LoadSelectedAPIAction()
     Int functionObject = 0
     Int i = 0
 
-    if scriptIndex < 0
-        Debug.Notification("[PSF] Saved script not in catalogue.")
-        return
-    endif
+    if scriptIndex >= 0
 
-    scriptObject = APIManager.GetScriptByIndex(scriptIndex)
+        scriptObject = APIManager.GetScriptByIndex(scriptIndex)
 
-    if APIManager.IsNativeSearchReady()
-        functionIndex = PSFAPISearch.FindFunctionExact(scriptIndex, functionName)
-        if functionIndex >= 0
-            functionObject = APIManager.GetFunctionByIndex(scriptObject, functionIndex)
-        endif
-    else
-        Int functionCount = APIManager.GetFunctionCount(scriptObject)
-        While i < functionCount && functionIndex < 0
-            Int candidateFunction = APIManager.GetFunctionByIndex(scriptObject, i)
-            if APIManager.GetFunctionName(candidateFunction) == functionName
-                functionIndex = i
-                functionObject = candidateFunction
+        if APIManager.IsNativeSearchReady()
+            functionIndex = PSFAPISearch.FindFunctionExact(scriptIndex, functionName)
+
+            if functionIndex >= 0
+                functionObject = APIManager.GetFunctionByIndex(scriptObject, functionIndex)
             endif
-            i += 1
-        EndWhile
+
+        else
+
+            Int functionCount = APIManager.GetFunctionCount(scriptObject)
+
+            While i < functionCount && functionIndex < 0
+                Int candidateFunction = APIManager.GetFunctionByIndex(scriptObject, i)
+
+                if APIManager.GetFunctionName(candidateFunction) == functionName
+                    functionIndex = i
+                    functionObject = candidateFunction
+                endif
+
+                i += 1
+            EndWhile
+
+        endif
+
     endif
 
-    if functionIndex < 0 || functionObject <= 0
-        Debug.Notification("[PSF] Saved function not in catalogue.")
-        return
+    if functionObject <= 0
+
+        liveRoot = BuildLiveActionEditorMetadata(entry)
+
+        if liveRoot <= 0
+            Debug.Notification("[PSF] Saved API action unavailable or signature mismatch.")
+            if liveRoot > 0
+                JValue.release(liveRoot)
+            endif
+            return
+        endif
+
+        scriptObject = liveRoot
+        functionObject = APIManager.GetFunctionByIndex(liveRoot, 0)
+
+        scriptIndex = -1
+        functionIndex = -1
+
+        if functionObject <= 0
+            if liveRoot > 0
+                JValue.release(liveRoot)
+            endif
+            return
+        endif
+
     endif
 
     if APIManager.GetFunctionName(functionObject) != functionName
         Debug.Notification("[PSF] Saved function mapping mismatch.")
+        if liveRoot > 0
+            JValue.release(liveRoot)
+        endif
         return
     endif
 
@@ -11783,6 +11931,9 @@ Function LoadSelectedAPIAction()
 
     if count < 0 || count > 8 || count != APIManager.GetParameterCount(functionObject)
         Debug.Notification("[PSF] Saved argument count mismatch.")
+        if liveRoot > 0
+            JValue.release(liveRoot)
+        endif
         return
     endif
 
@@ -11794,11 +11945,17 @@ Function LoadSelectedAPIAction()
         Int arg = JArray.getObj(args, i)
 
         if parameter <= 0 || arg <= 0
+            if liveRoot > 0
+                JValue.release(liveRoot)
+            endif
             return
         endif
 
         if APIManager.GetParameterType(parameter) != JMap.getStr(arg, "type")
             Debug.Notification("[PSF] Saved argument type mismatch.")
+            if liveRoot > 0
+                JValue.release(liveRoot)
+            endif
             return
         endif
 
@@ -11813,6 +11970,9 @@ Function LoadSelectedAPIAction()
 
         if targetMode != "G"
             Debug.Notification("[PSF] Saved invocation mode mismatch.")
+            if liveRoot > 0
+                JValue.release(liveRoot)
+            endif
             return
         endif
 
@@ -11820,6 +11980,9 @@ Function LoadSelectedAPIAction()
 
         if targetMode != "I"
             Debug.Notification("[PSF] Saved invocation mode mismatch.")
+            if liveRoot > 0
+                JValue.release(liveRoot)
+            endif
             return
         endif
 
@@ -11830,6 +11993,7 @@ Function LoadSelectedAPIAction()
     JValue.retain(entry)
 
     ClearAPIActionEditor()
+    ArgusLiveActionEditorRoot = liveRoot
 
     EditingAPIActionID = savedID
     SelectedSavedAPIActionID = savedID
@@ -12175,6 +12339,11 @@ EndFunction
 
 ; Execute a configured API input without saving or publishing a state.
 String Function ExecuteConfiguredAPIInput()
+
+    if !ValidateLiveInputEditorSelection()
+        return "ERROR: Live API signature changed or unavailable"
+    endif
+
 
     if APIManager == None || ServiceHub == None
         return "ERROR: API services unavailable"
@@ -14657,5 +14826,406 @@ Function EnsureRuleNameOptionArrays()
     if NumericRuleNameOptions.Length != 64
         NumericRuleNameOptions = new Int[64]
     endif
+
+EndFunction
+
+
+;==============================================================================
+; LIVE GLOBAL API INPUT EDITOR
+;==============================================================================
+
+Int ArgusLiveInputEditorRoot = 0
+
+
+Int Function BuildLiveInputEditorMetadata(Int aiEntry)
+
+    if APIManager == None
+        return 0
+    endif
+
+    if PSFAPIAdapter.ValidateLiveInputSignature(aiEntry) != ""
+        return 0
+    endif
+
+    Int args = JMap.getObj(aiEntry, "arguments")
+    Int count = JArray.count(args)
+
+    if count > MaxAPIArguments
+        return 0
+    endif
+
+    Int root = JValue.retain(JMap.object())
+    Int functions = JArray.object()
+    Int fn = JMap.object()
+    Int params = JArray.object()
+
+    JMap.setInt(root, "argusLiveEditor", 1)
+    JMap.setStr(root, "name", JMap.getStr(aiEntry, "script"))
+    JMap.setObj(root, "functions", functions)
+
+    JArray.addObj(functions, fn)
+
+    JMap.setStr(fn, "name", JMap.getStr(aiEntry, "function"))
+    JMap.setStr(fn, "return_type", JMap.getStr(aiEntry, "returnType"))
+    if JMap.getStr(aiEntry, "targetMode") == "G"
+        JMap.setInt(fn, "global", 1)
+    else
+        JMap.setInt(fn, "global", 0)
+    endif
+    JMap.setObj(fn, "parameters", params)
+
+    String declaration = "Live: " + JMap.getStr(aiEntry, "returnType") + " " + JMap.getStr(aiEntry, "function") + "("
+
+    Int i = 0
+
+    While i < count
+
+        Int arg = JArray.getObj(args, i)
+        String kind = JMap.getStr(arg, "type")
+        Int parameter = JMap.object()
+
+        JMap.setStr(parameter, "type", kind)
+        JMap.setStr(parameter, "name", "Arg " + (i + 1))
+        JArray.addObj(params, parameter)
+
+        if i > 0
+            declaration += ", "
+        endif
+
+        declaration += kind
+        i += 1
+
+    EndWhile
+
+    if JMap.getStr(aiEntry, "targetMode") == "G"
+        declaration += ") Global"
+    else
+        declaration += ") Instance"
+    endif
+
+    JMap.setStr(fn, "declaration", declaration)
+
+    Debug.Trace("[LIVE INPUT EDITOR] Metadata prepared: " + declaration)
+
+    return root
+
+EndFunction
+
+
+Bool Function ValidateLiveInputEditorSelection()
+
+    if ArgusLiveInputEditorRoot <= 0
+        return True
+    endif
+
+    if BooleanAPISelectedScriptObject != ArgusLiveInputEditorRoot
+        return True
+    endif
+
+    if APIManager == None || !PSFAPIExecutionManager.BridgeIsReady()
+        return False
+    endif
+
+    if JMap.getInt(ArgusLiveInputEditorRoot, "argusLiveEditor") != 1
+        return False
+    endif
+
+    Int fn = APIManager.GetFunctionByIndex(ArgusLiveInputEditorRoot, 0)
+
+    if fn <= 0 || fn != BooleanAPISelectedFunctionObject
+        return False
+    endif
+
+    String apiScriptLabel = APIManager.GetScriptName(ArgusLiveInputEditorRoot)
+    String functionName = APIManager.GetFunctionName(fn)
+
+    Int count = APIManager.GetParameterCount(fn)
+
+    String mode = "G"
+
+    if APIManager.IsFunctionGlobal(fn)
+        if NewAPIAdapterTargetType != 0
+            return False
+        endif
+    else
+        mode = "I"
+
+        if NewAPIAdapterTargetType != 1 || NewAPIAdapterTargetReference == None
+            return False
+        endif
+
+        if apiScriptLabel == "Actor"
+            if (NewAPIAdapterTargetReference as Actor) == None
+                return False
+            endif
+        elseif apiScriptLabel != "ObjectReference"
+            return False
+        endif
+    endif
+
+    String expected = mode + "|" + APIManager.GetFunctionReturnType(fn) + "|" + count
+
+    Int i = 0
+
+    While i < count
+        expected += "|" + APIManager.GetParameterType(APIManager.GetParameterByIndex(fn, i))
+        i += 1
+    EndWhile
+
+    String actual = ""
+
+    if mode == "G"
+        actual = PSFAPIExecutionManager.InspectGlobalAPISignature(apiScriptLabel, functionName)
+    else
+        actual = PSFAPIExecutionManager.InspectInstanceAPISignature(apiScriptLabel, functionName)
+    endif
+
+    return actual == expected
+
+EndFunction
+
+
+
+Bool Function ValidateLiveSavedGlobalAction(Int aiEntry)
+
+    if APIActionConfigurationManager == None || !PSFAPIExecutionManager.BridgeIsReady()
+        return False
+    endif
+
+    if !JValue.isMap(aiEntry)
+        return False
+    endif
+
+    Int actionID = JMap.getInt(aiEntry, "id", -1)
+
+    if actionID < 10000 || actionID >= 2147483646
+        return False
+    endif
+
+    if !APIActionConfigurationManager.ValidateActionEntry(aiEntry, actionID + 1)
+        return False
+    endif
+
+    String mode = JMap.getStr(aiEntry, "targetMode")
+    String liveScriptName = JMap.getStr(aiEntry, "script")
+
+    if mode == "G"
+
+        if JMap.getStr(aiEntry, "targetFormID") != "0" || JMap.getStr(aiEntry, "targetPlugin") != ""
+            return False
+        endif
+
+    elseif mode == "I"
+
+        if liveScriptName != "Actor" && liveScriptName != "ObjectReference" && liveScriptName != "Spell"
+            return False
+        endif
+
+        if JMap.getStr(aiEntry, "targetPlugin") == ""
+            return False
+        endif
+
+        if ResolveSavedAPIActionTarget(aiEntry) == None
+            return False
+        endif
+
+    else
+
+        return False
+
+    endif
+
+    Int args = JMap.getObj(aiEntry, "arguments")
+    Int count = JArray.count(args)
+
+    if count < 0 || count > 8
+        return False
+    endif
+
+    String expected = mode + "|" + JMap.getStr(aiEntry, "returnType") + "|" + count
+    Int i = 0
+
+    While i < count
+        expected += "|" + JMap.getStr(JArray.getObj(args, i), "type")
+        i += 1
+    EndWhile
+
+    String actual = ""
+
+    if mode == "G"
+        actual = PSFAPIExecutionManager.InspectGlobalAPISignature(liveScriptName, JMap.getStr(aiEntry, "function"))
+    else
+        actual = PSFAPIExecutionManager.InspectInstanceAPISignature(liveScriptName, JMap.getStr(aiEntry, "function"))
+    endif
+
+    return actual != "" && actual == expected
+
+EndFunction
+
+
+Int Function BuildLiveActionEditorMetadata(Int aiEntry)
+
+    if APIManager == None
+        return 0
+    endif
+
+    if !ValidateLiveSavedGlobalAction(aiEntry)
+        return 0
+    endif
+
+    Int args = JMap.getObj(aiEntry, "arguments")
+    Int count = JArray.count(args)
+
+    if count < 0 || count > 8
+        return 0
+    endif
+
+    Int root = JValue.retain(JMap.object())
+    Int functions = JArray.object()
+    Int fn = JMap.object()
+    Int params = JArray.object()
+
+    JMap.setInt(root, "argusLiveEditor", 1)
+    JMap.setStr(root, "name", JMap.getStr(aiEntry, "script"))
+    JMap.setObj(root, "functions", functions)
+
+    JArray.addObj(functions, fn)
+
+    JMap.setStr(fn, "name", JMap.getStr(aiEntry, "function"))
+    JMap.setStr(fn, "return_type", JMap.getStr(aiEntry, "returnType"))
+    if JMap.getStr(aiEntry, "targetMode") == "G"
+        JMap.setInt(fn, "global", 1)
+    else
+        JMap.setInt(fn, "global", 0)
+    endif
+    JMap.setObj(fn, "parameters", params)
+
+    String declaration = "Live: " + JMap.getStr(aiEntry, "returnType") + " " + JMap.getStr(aiEntry, "function") + "("
+
+    Int i = 0
+
+    While i < count
+
+        Int arg = JArray.getObj(args, i)
+        String kind = JMap.getStr(arg, "type")
+        Int parameter = JMap.object()
+
+        JMap.setStr(parameter, "type", kind)
+        JMap.setStr(parameter, "name", "Arg " + (i + 1))
+        JArray.addObj(params, parameter)
+
+        if i > 0
+            declaration += ", "
+        endif
+
+        declaration += kind
+        i += 1
+
+    EndWhile
+
+    if JMap.getStr(aiEntry, "targetMode") == "G"
+        declaration += ") Global"
+    else
+        declaration += ") Instance"
+    endif
+    JMap.setStr(fn, "declaration", declaration)
+
+    JMap.setStr(fn, "declaration", declaration)
+
+    Debug.Trace("[LIVE ACTION EDITOR] Metadata prepared: " + declaration)
+
+    return root
+
+EndFunction
+
+Bool Function ValidateLiveActionEditorSelection()
+
+    if ArgusLiveActionEditorRoot <= 0
+        return True
+    endif
+
+    if APIActionSelectedScriptObject != ArgusLiveActionEditorRoot
+        return True
+    endif
+
+    if APIManager == None || !PSFAPIExecutionManager.BridgeIsReady()
+        return False
+    endif
+
+    if JMap.getInt(ArgusLiveActionEditorRoot, "argusLiveEditor") != 1
+        return False
+    endif
+
+    Int fn = APIManager.GetFunctionByIndex(ArgusLiveActionEditorRoot, 0)
+
+    if fn <= 0 || fn != APIActionSelectedFunctionObject
+        return False
+    endif
+
+    String apiScriptLabel = APIManager.GetScriptName(ArgusLiveActionEditorRoot)
+    String functionName = APIManager.GetFunctionName(fn)
+
+    Int count = APIManager.GetParameterCount(fn)
+
+    String mode = "G"
+
+    if APIManager.IsFunctionGlobal(fn)
+
+        if NewAPIActionTargetType != 0
+            return False
+        endif
+
+    else
+
+        mode = "I"
+
+        if NewAPIActionTargetType != 1 || NewAPIActionTargetReference == None
+            return False
+        endif
+
+        if apiScriptLabel == "Actor"
+
+            if (NewAPIActionTargetReference as Actor) == None
+                return False
+            endif
+
+        elseif apiScriptLabel == "ObjectReference"
+
+            if (NewAPIActionTargetReference as ObjectReference) == None
+                return False
+            endif
+
+        elseif apiScriptLabel == "Spell"
+
+            if (NewAPIActionTargetReference as Spell) == None
+                return False
+            endif
+
+        else
+
+            return False
+
+        endif
+
+    endif
+
+    String expected = mode + "|" + APIManager.GetFunctionReturnType(fn) + "|" + count
+
+    Int i = 0
+
+    While i < count
+        expected += "|" + APIManager.GetParameterType(APIManager.GetParameterByIndex(fn, i))
+        i += 1
+    EndWhile
+
+    String actual = ""
+
+    if mode == "G"
+        actual = PSFAPIExecutionManager.InspectGlobalAPISignature(apiScriptLabel, functionName)
+    else
+        actual = PSFAPIExecutionManager.InspectInstanceAPISignature(apiScriptLabel, functionName)
+    endif
+
+    return actual == expected
 
 EndFunction

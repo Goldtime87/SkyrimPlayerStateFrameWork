@@ -1,3 +1,44 @@
+# Argus v0.2.2 Beta - Live API user guide update
+
+## What has changed?
+
+Argus can validate supported API functions directly against the running game when a saved or imported configuration refers to a function missing from the local catalogue.
+
+The catalogue remains the normal way to discover and select functions. Live validation does not make every Papyrus function safe or technically supported.
+
+## Importing portable API configurations
+
+1. Install the mods required by the package.
+2. Start Skyrim through SKSE and allow Argus to initialize.
+3. Open Argus Package Manager.
+4. Select the portable package and import it.
+5. Review the imported inputs and actions in their configuration pages.
+6. Test the configurations before using them in rules.
+
+Argus checks supported function signatures, argument types and target requirements. Missing functions, incompatible definitions and unresolved persistent references can be rejected.
+
+Compatible existing configurations may be reused and enabled rather than duplicated.
+
+## Specific Actor and ObjectReference arguments
+
+A specific reference can be shared when it is backed by an installed plugin and can be resolved using that plugin's local FormID.
+
+The receiving user must have the required plugin installed. Temporary or unresolved references are not supported for portable specific action arguments.
+
+## Exporting API configurations
+
+Open Argus Package Manager, select API Packages, enter a package name and choose Export All Saved APIs.
+
+Portable export validates all selected configurations. An incompatible entry may prevent the entire export.
+
+## Troubleshooting
+
+Allow Argus to finish initialization before importing or exporting packages. Exit the MCM when testing actions that require active gameplay.
+
+Always back up your saves and JCUser configurations before updating or importing packages.
+
+---
+
 # Argus — User Manual & Configuration Guide
 ## v0.2.0 Beta — release update supplement, 19 December 2026
 
