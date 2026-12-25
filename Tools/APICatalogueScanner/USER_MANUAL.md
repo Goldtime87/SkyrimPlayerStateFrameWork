@@ -118,9 +118,10 @@ Launch Skyrim after generation. Open the Argus MCM API Catalogue and search
 for a known function from an installed mod. Use the API Input or API Action
 configuration as appropriate and test a simple known-good function.
 
-For example, if a matching Fuz Ro Bork source is available, search for
-`BorkMCM` and its functions. Availability of the declaration alone does not
-guarantee the installed mod supports that function or that it will execute.
+For example, search for Actor.GetLevel or Game.QueryStat.
+Availability of a function declaration alone does not guarantee
+that the function is supported for execution through Argus.
+Always test the function before configuring an automated rule.
 
 Existing Argus rules, input settings, actions and save files are not edited by
 these tools. A narrower generated catalogue can nevertheless remove functions
